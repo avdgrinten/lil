@@ -37,18 +37,21 @@ void enable_backlight(GpuImpl<G> *gpu, const BacklightConfig &config, uint32_t d
 
 template <Generation G>
     requires GenIn<G, regs::PTL>
-void disable_backlight(GpuImpl<G> *gpu, regs::PanelController controller) {
+void disable_backlight(GpuImpl<G> *gpu, regs::PanelController controller, uint32_t off_delay_us) {
 	auto mmio = gpu->mmio();
 
-	// Linux: intel_dp.c, intel_edp_backlight_off(); intel_backlight.c, cnp_disable_backlight()
+	// Linux: intel_dp.c, intel_edp_backlight_off(); intel_pps.c, intel_pps_backlight_off();
+	// intel_backlight.c, cnp_disable_backlight()
 	regs::modify<PPS_CONTROL>(mmio, controller, PPS_CONTROL::BacklightEnable{false});
 	regs::posting_read<PPS_CONTROL>(mmio, controller);
+	lil_usleep(off_delay_us);
 	regs::write<BXT_BLC_PWM_DUTY>(mmio, controller, BXT_BLC_PWM_DUTY::DutyCycle{0});
 	regs::modify<BXT_BLC_PWM_CTL>(mmio, controller, BXT_BLC_PWM_CTL::Enable{false});
 }
 
 template void
 enable_backlight(GpuImpl<Generation::PantherLake> *, const BacklightConfig &, uint32_t);
-template void disable_backlight(GpuImpl<Generation::PantherLake> *, regs::PanelController);
+template void
+disable_backlight(GpuImpl<Generation::PantherLake> *, regs::PanelController, uint32_t);
 
 } // namespace ptl

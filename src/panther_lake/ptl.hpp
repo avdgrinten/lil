@@ -127,6 +127,9 @@ struct VbtBacklight {
 	// The initial level and the lowest one, of 255.
 	uint16_t level = 0;
 	uint16_t min_level = 0;
+	// The panel's T9, from turning the backlight off to powering the panel down, from the VBT's eDP
+	// block.
+	uint32_t off_delay_us = 0;
 
 	// Whether the display engine's PWM drives the backlight.
 	bool display_pwm() const { return type == 2 && control_method == 2; }
@@ -244,9 +247,10 @@ template <Generation G>
     requires GenIn<G, regs::PTL>
 void enable_backlight(GpuImpl<G> *gpu, const BacklightConfig &config, uint32_t duty);
 
+// Turns the backlight off and waits off_delay_us before turning the PWM off.
 template <Generation G>
     requires GenIn<G, regs::PTL>
-void disable_backlight(GpuImpl<G> *gpu, regs::PanelController controller);
+void disable_backlight(GpuImpl<G> *gpu, regs::PanelController controller, uint32_t off_delay_us);
 
 // Disables plane 1 of the pipe and waits until it has stopped fetching.
 template <Generation G>

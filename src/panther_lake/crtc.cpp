@@ -77,7 +77,7 @@ template <Generation G>
     requires GenIn<G, regs::PTL>
 void CrtcOps<G>::disable(GpuImpl<G> *gpu) {
 	if (gpu->backlight_enabled) {
-		ptl::disable_backlight(gpu, gpu->backlight.controller);
+		ptl::disable_backlight(gpu, gpu->backlight.controller, gpu->backlight.off_delay_us);
 		gpu->backlight_enabled = false;
 	}
 
