@@ -122,6 +122,13 @@ bool init_gpu(GpuImpl<G> *gpu) {
 		verify_boot_state(gpu);
 	quiesce(gpu);
 
+	// The first disable() turns off the firmware's plane.
+	if (gpu->boot_state.transcoder)
+		gpu->pipes[std::to_underlying(*gpu->boot_state.transcoder)].plane_enabled =
+		    gpu->boot_state.plane.enabled;
+
+	gpu->scanout_needs_flush = true;
+
 	return true;
 }
 

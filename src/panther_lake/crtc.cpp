@@ -10,15 +10,19 @@ GpuOps<G>::check_crtc_modes(size_t count, LilCrtc *const *crtcs, const LilModeIn
 	if (count > 1)
 		return LIL_NO_RESOURCES;
 
+	auto state = ptl::read_hw_state(GpuImpl<G>::from(this));
 	for (size_t i = 0; i < count; i++) {
 		auto config = ptl::compute_config(modes[i]);
 		if (!config)
 			return config.error();
+		if (!ptl::matches_unprogrammed_layers(*config, state)) {
+			lil_log(
+			    WARNING,
+			    "ptl: the mode needs a change beyond the plane, which lil cannot make yet\n"
+			);
+			return LIL_UNSUPPORTED;
+		}
 	}
-
-	// Until the plane is programmed, no commit can show its framebuffer.
-	if (count)
-		return LIL_UNSUPPORTED;
 	return LIL_SUCCESS;
 }
 
@@ -29,12 +33,35 @@ template LilError GpuOps<Generation::PantherLake>::check_crtc_modes(
 template <Generation G>
     requires GenIn<G, regs::PTL>
 LilError CrtcOps<G>::modeset(GpuImpl<G> *gpu) {
-	lil_log(WARNING, "ptl: modesetting is not supported yet\n");
-	return LIL_UNSUPPORTED;
+	auto config = ptl::compute_config(current_mode);
+	if (!config)
+		return config.error();
+	if (!ptl::matches_unprogrammed_layers(*config, ptl::read_hw_state(gpu)))
+		return LIL_UNSUPPORTED;
+
+	auto &state = gpu->pipes[pipe_id];
+	state.config = *config;
+
+	// The plane is enabled once it has a surface.
+	if (state.stride) {
+		ptl::enable_plane(
+		    gpu, static_cast<regs::Pipe>(pipe_id), config->plane, state.surface, state.stride
+		);
+		state.plane_enabled = true;
+		ptl::verify(*config, ptl::read_hw_state(gpu));
+	}
+	return LIL_SUCCESS;
 }
 
 template <Generation G>
     requires GenIn<G, regs::PTL>
-void CrtcOps<G>::disable(GpuImpl<G> *gpu) {}
+void CrtcOps<G>::disable(GpuImpl<G> *gpu) {
+	auto &state = gpu->pipes[pipe_id];
+	if (state.plane_enabled) {
+		ptl::disable_plane(gpu, static_cast<regs::Pipe>(pipe_id));
+		state.plane_enabled = false;
+	}
+	state.config.reset();
+}
 
 template struct CrtcOps<Generation::PantherLake>;
