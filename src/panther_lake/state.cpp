@@ -121,7 +121,6 @@ HwState read_hw_state(GpuImpl<G> *gpu) {
 	    .hsync_end = static_cast<uint16_t>(get<TRANSCODER_HSYNC::End>(hsync) + 1),
 	    .vtotal = static_cast<uint16_t>(get<TRANSCODER_VTOTAL::Total>(vtotal) + 1),
 	    .vactive = static_cast<uint16_t>(get<TRANSCODER_VTOTAL::Active>(vtotal) + 1),
-	    .vblank_start = static_cast<uint16_t>(get<TRANSCODER_VBLANK::Start>(vblank) + 1),
 	    .vblank_end = static_cast<uint16_t>(get<TRANSCODER_VBLANK::End>(vblank) + 1),
 	    .vsync_start = static_cast<uint16_t>(get<TRANSCODER_VSYNC::Start>(vsync) + 1),
 	    .vsync_end = static_cast<uint16_t>(get<TRANSCODER_VSYNC::End>(vsync) + 1),
@@ -205,10 +204,9 @@ void log_hw_state(const HwState &state) {
 	);
 	lil_log(
 	    INFO,
-	    "ptl: vertical %u active, %u total, blank %u-%u, sync %u-%u\n",
+	    "ptl: vertical %u active, %u total, blank until %u, sync %u-%u\n",
 	    t.vactive,
 	    t.vtotal,
-	    t.vblank_start,
 	    t.vblank_end,
 	    t.vsync_start,
 	    t.vsync_end
@@ -264,7 +262,6 @@ std::expected<ModeConfig, LilError> compute_config(GpuImpl<G> *gpu, const LilMod
 	    .hsync_end = u16(mode.hsyncEnd),
 	    .vtotal = u16(mode.vtotal),
 	    .vactive = u16(mode.vactive),
-	    .vblank_start = u16(mode.vactive),
 	    .vblank_end = u16(mode.vtotal),
 	    .vsync_start = u16(mode.vsyncStart),
 	    .vsync_end = u16(mode.vsyncEnd),
@@ -341,7 +338,6 @@ bool verify(const ModeConfig &config, const HwState &state) {
 	check("hsync end", c.hsync_end, t.hsync_end);
 	check("vtotal", c.vtotal, t.vtotal);
 	check("vactive", c.vactive, t.vactive);
-	check("vblank start", c.vblank_start, t.vblank_start);
 	check("vblank end", c.vblank_end, t.vblank_end);
 	check("vsync start", c.vsync_start, t.vsync_start);
 	check("vsync end", c.vsync_end, t.vsync_end);

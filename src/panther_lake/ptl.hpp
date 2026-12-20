@@ -24,7 +24,7 @@ struct Timings {
 	uint16_t hsync_end = 0;
 	uint16_t vtotal = 0;
 	uint16_t vactive = 0;
-	uint16_t vblank_start = 0;
+	// Vertical blank starts TRANS_SET_CONTEXT_LATENCY lines after vactive.
 	uint16_t vblank_end = 0;
 	uint16_t vsync_start = 0;
 	uint16_t vsync_end = 0;
