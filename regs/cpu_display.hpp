@@ -374,6 +374,9 @@ struct TRANSCODER_VTOTAL : Like<TRANSCODER_VTOTAL, TRANSCODER_HTOTAL> {
 
 // Transcoder vertical blank
 //
+// The hardware ignores Start: vertical blank starts TRANS_SET_CONTEXT_LATENCY lines after the
+// active area. Linux writes 1 there (intel_display.c, intel_set_transcoder_timings()).
+//
 // PTL: intel_display_regs.h, TRANS_VBLANK
 struct TRANSCODER_VBLANK : Like<TRANSCODER_VBLANK, TRANSCODER_HBLANK> {
 	static constexpr auto addresses = per<Transcoder>(0x60010).stride(0x1000);
