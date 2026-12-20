@@ -92,6 +92,10 @@ bool init_gpu(GpuImpl<G> *gpu) {
 	// gen8_gmch_probe()
 	gpu->vram = 0;
 
+	// Display C-states and PSR may power parts of the display down, so they are turned off before
+	// anything else touches it.
+	quiesce(gpu);
+
 	if (!gpu->bdb) {
 		lil_log(ERROR, "ptl: no usable VBT\n");
 		return false;
@@ -140,7 +144,6 @@ bool init_gpu(GpuImpl<G> *gpu) {
 	log_hw_state(gpu->boot_state);
 	if (edp)
 		verify_boot_state(gpu);
-	quiesce(gpu);
 
 	// The first disable() turns off the firmware's plane and backlight.
 	if (gpu->boot_state.transcoder)
