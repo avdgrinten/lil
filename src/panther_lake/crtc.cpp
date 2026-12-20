@@ -78,6 +78,9 @@ void CrtcOps<G>::disable(GpuImpl<G> *gpu) {
 		state.plane_enabled = false;
 	}
 	state.config.reset();
+	// The surface may be freed while the CRTC is off; the next one comes with set_surface().
+	state.surface = 0;
+	state.stride = 0;
 }
 
 template struct CrtcOps<Generation::PantherLake>;
