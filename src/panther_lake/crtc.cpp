@@ -51,10 +51,19 @@ LilError CrtcOps<G>::modeset(GpuImpl<G> *gpu) {
 	}
 
 	if (config->backlight) {
-		// The VBT's initial level, of 255.
-		const auto &vbt = gpu->backlight;
-		uint32_t level = vbt.level && vbt.level < 255 ? vbt.level : 255;
-		uint64_t duty = uint64_t{config->backlight->period} * level / 255;
+		// Like Linux, keep the firmware's duty cycle; without one, take the VBT's initial level,
+		// whose 16-bit values count to 65535. Linux: intel_backlight.c, intel_backlight_setup()
+		uint32_t period = config->backlight->period;
+		const auto &boot = gpu->boot_state;
+		uint64_t duty;
+		if (boot.backlight.pwm_enabled && boot.backlight_duty
+		    && boot.backlight_duty <= period) {
+			duty = boot.backlight_duty;
+		} else {
+			const auto &vbt = gpu->backlight;
+			uint32_t max = vbt.level > 255 ? 65535 : 255;
+			duty = uint64_t{period} * (vbt.level ? vbt.level : max) / max;
+		}
 		ptl::enable_backlight(gpu, *config->backlight, static_cast<uint32_t>(duty));
 		gpu->backlight_enabled = true;
 	}
