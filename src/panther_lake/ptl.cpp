@@ -120,6 +120,7 @@ bool init_gpu(GpuImpl<G> *gpu) {
 	log_hw_state(gpu->boot_state);
 	if (edp)
 		verify_boot_state(gpu);
+	quiesce(gpu);
 
 	return true;
 }
