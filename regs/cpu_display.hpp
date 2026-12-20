@@ -985,13 +985,16 @@ struct PLANE_CTL : Register<PLANE_CTL> {
 	};
 
 	struct Enable : Field<bool, bit(31)> {};
+	// Memory arbitration slots: 1 for formats of 32 bits per pixel. Linux:
+	// skl_universal_plane.c, adlp_plane_ctl_arb_slots()
+	struct ArbSlots : Field<uint8_t, bits(30, 28)> {};
 	struct Format : Field<PixelFormat, bits(27, 23)> {};
 	struct RgbxOrder : Field<bool, bit(20)> {};
 	struct TiledSurface : Field<Tiling, bits(12, 10)> {};
 	// In units of 90 degrees.
 	struct Rotation : Field<uint8_t, bits(1, 0)> {};
 
-	using fields = FieldList<Enable, Format, RgbxOrder, TiledSurface, Rotation>;
+	using fields = FieldList<Enable, ArbSlots, Format, RgbxOrder, TiledSurface, Rotation>;
 };
 
 // Plane color control
