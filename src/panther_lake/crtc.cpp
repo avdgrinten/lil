@@ -48,14 +48,30 @@ LilError CrtcOps<G>::modeset(GpuImpl<G> *gpu) {
 		    gpu, static_cast<regs::Pipe>(pipe_id), config->plane, state.surface, state.stride
 		);
 		state.plane_enabled = true;
-		ptl::verify(*config, ptl::read_hw_state(gpu));
 	}
+
+	if (config->backlight) {
+		// The VBT's initial level, of 255.
+		const auto &vbt = gpu->backlight;
+		uint32_t level = vbt.level && vbt.level < 255 ? vbt.level : 255;
+		uint64_t duty = uint64_t{config->backlight->period} * level / 255;
+		ptl::enable_backlight(gpu, *config->backlight, static_cast<uint32_t>(duty));
+		gpu->backlight_enabled = true;
+	}
+
+	if (state.plane_enabled)
+		ptl::verify(*config, ptl::read_hw_state(gpu));
 	return LIL_SUCCESS;
 }
 
 template <Generation G>
     requires GenIn<G, regs::PTL>
 void CrtcOps<G>::disable(GpuImpl<G> *gpu) {
+	if (gpu->backlight_enabled) {
+		ptl::disable_backlight(gpu, gpu->backlight.controller);
+		gpu->backlight_enabled = false;
+	}
+
 	auto &state = gpu->pipes[pipe_id];
 	if (state.plane_enabled) {
 		ptl::disable_plane(gpu, static_cast<regs::Pipe>(pipe_id));

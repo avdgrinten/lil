@@ -155,6 +155,8 @@ struct GpuOps<G> : Gpu {
 	size_t num_edp_modes = 0;
 	vbt::Panel panel{};
 	ptl::VbtBacklight backlight{};
+	// Whether the backlight is on, which it is while a CRTC on the eDP panel is.
+	bool backlight_enabled = false;
 
 	// The state that the firmware left the hardware in.
 	ptl::HwState boot_state{};
@@ -236,6 +238,15 @@ void enable_plane(
 template <Generation G>
     requires GenIn<G, regs::PTL>
 void flip_plane(GpuImpl<G> *gpu, regs::Pipe pipe, GpuAddr surface, GpuAddr stride);
+
+// Turns the backlight on at duty cycles of its period, after the panel shows a picture.
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+void enable_backlight(GpuImpl<G> *gpu, const BacklightConfig &config, uint32_t duty);
+
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+void disable_backlight(GpuImpl<G> *gpu, regs::PanelController controller);
 
 // Disables plane 1 of the pipe and waits until it has stopped fetching.
 template <Generation G>
