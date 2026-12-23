@@ -864,16 +864,20 @@ ActiveConfigs active_configs(const GpuImpl<G> *gpu) {
 template ActiveConfigs active_configs(const GpuImpl<Generation::PantherLake> *);
 
 DisplayConfig compute_display_config(const DisplayState &boot, const ActiveConfigs &active) {
-	// The longest line time counts, which the latency is rounded up to. Linux: skl_watermark.c,
-	// intel_program_dpkgc_latency()
+	// The longest line time counts, to a multiple of which the latency is rounded up. Linux:
+	// skl_watermark.c, intel_program_dpkgc_latency()
 	uint16_t linetime = 0;
 	for (const auto *config : active) {
 		if (config)
 			linetime = std::max(linetime, config->wm.linetime);
 	}
+	uint16_t pkgc_latency = compute_pkgc_latency(boot, linetime);
+	// The firmware's limit also covers the transcoders that it left running.
+	if (boot.other_transcoders)
+		pkgc_latency = std::min(pkgc_latency, boot.pkgc_latency);
 	return {
 	    .pm_demand = compute_pm_demand(boot, active),
-	    .pkgc_latency = compute_pkgc_latency(boot, linetime),
+	    .pkgc_latency = pkgc_latency,
 	};
 }
 
