@@ -336,7 +336,7 @@ DisplayState read_display_state(GpuImpl<G> *gpu) {
 			continue;
 		}
 		if (get<TRANSCODER_CONF::Enable>(regs::read<TRANSCODER_CONF>(mmio, transcoder)))
-			state.other_transcoders = true;
+			state.other_transcoders |= 1 << std::to_underlying(transcoder);
 	}
 	return state;
 }
@@ -745,6 +745,9 @@ compute_config(GpuImpl<G> *gpu, Port port, const LilModeInfo &mode) {
 	ModeConfig config;
 	config.port = port;
 	config.transcoder = port_transcoder(port);
+	// lil does not turn off what the firmware lit on a port that lil does not know.
+	if (display.other_transcoders & (1 << std::to_underlying(config.transcoder)))
+		return std::unexpected(LIL_UNSUPPORTED);
 	config.clock_phy = trans_clock_phy(port);
 	// No borders: blanking spans everything past the active area.
 	config.timings = {
@@ -773,9 +776,9 @@ compute_config(GpuImpl<G> *gpu, Port port, const LilModeInfo &mode) {
 			if (auto err = compute_edp_config(gpu, mode, config); err != LIL_SUCCESS)
 				return std::unexpected(err);
 			reversal = gpu->edp.lane_reversal;
-			// The DBUF blocks are those of the pipe that the firmware lit the panel from. They
-			// count from the start of the pipe's half of the DBUF, so another pipe can have the
-			// same ones.
+			// The DBUF blocks are those of the pipe that the firmware lit the panel from. With
+			// a split MBUS, they count from the start of the pipe's half of the DBUF, so another
+			// pipe can have the same ones, if its slices are on.
 			pipe_ddb = gpu->boot_state.pipe_ddb;
 			break;
 		case Port::Tc1:

@@ -462,8 +462,8 @@ struct DisplayState {
 	// The memory bandwidth or frequency that the firmware demands, which lil leaves as it is.
 	uint16_t qgv_bandwidth = 0;
 	uint8_t qgv_index = 0;
-	// Whether a transcoder runs that does not drive the eDP panel.
-	bool other_transcoders = false;
+	// The transcoders that run without driving the eDP panel, with a bit per transcoder.
+	uint8_t other_transcoders = 0;
 };
 
 // The part of a HwState that only the eDP panel has.
