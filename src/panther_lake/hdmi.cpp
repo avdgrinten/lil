@@ -189,8 +189,9 @@ LilError compute_hdmi_config(
 		aspect = avi::PictureAspect::SixteenToNine;
 	else if (code && mode.hactive * 3 == mode.vactive * 4)
 		aspect = avi::PictureAspect::FourToThree;
-	// lil always sends the full range, but may only say so if the sink's range is selectable. Other
-	// sinks expect the limited range for most of the modes with a code.
+	// lil always sends the full range, but only says so if the sink's range is selectable: other
+	// sinks take the default range of the mode, the limited one for most modes with a code. Linux
+	// also says so if the full range is the default, but lil does not know all codes.
 	hdmi.avi = avi::infoframe(code, aspect, sink.rgb_range_selectable);
 	return LIL_SUCCESS;
 }
