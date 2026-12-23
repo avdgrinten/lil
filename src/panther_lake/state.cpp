@@ -215,11 +215,6 @@ LilError compute_edp_config(GpuImpl<G> *gpu, const LilModeInfo &mode, ptl::ModeC
 	if (!boot.transcoder || !sink.dpcd_rev)
 		return LIL_UNSUPPORTED;
 
-	// lil drives the eDP panel from transcoder A. Firmware that lit it from another transcoder
-	// keeps it, as lil would not turn that transcoder off.
-	if (boot.transcoder != config.transcoder)
-		return LIL_UNSUPPORTED;
-
 	uint32_t max_bpc = mode.bpc > 0 ? static_cast<uint32_t>(std::clamp(mode.bpc, 6, 12)) & ~1u : 8;
 	auto link = ptl::select_link(
 	    gpu->edp, sink, config.pixel_clock, static_cast<uint8_t>(max_bpc), gpu->use_fastest_link
@@ -778,7 +773,9 @@ compute_config(GpuImpl<G> *gpu, Port port, const LilModeInfo &mode) {
 			if (auto err = compute_edp_config(gpu, mode, config); err != LIL_SUCCESS)
 				return std::unexpected(err);
 			reversal = gpu->edp.lane_reversal;
-			// The pipe's DBUF blocks are the firmware's.
+			// The DBUF blocks are those of the pipe that the firmware lit the panel from. They
+			// count from the start of the pipe's half of the DBUF, so another pipe can have the
+			// same ones.
 			pipe_ddb = gpu->boot_state.pipe_ddb;
 			break;
 		case Port::Tc1:
