@@ -771,8 +771,10 @@ compute_config(GpuImpl<G> *gpu, Port port, const LilModeInfo &mode) {
 	ModeConfig config;
 	config.port = port;
 	config.transcoder = port_transcoder(port);
-	// lil does not turn off what the firmware lit on a port that lil does not know.
-	if (display.other_transcoders & (1 << std::to_underlying(config.transcoder)))
+	// lil does not turn off what the firmware lit on another port.
+	const auto &port_state = gpu->port_state(port);
+	bool drives_port = port_state.transcoder_enabled && port_state.transcoder == config.transcoder;
+	if (!drives_port && display.other_transcoders & (1 << std::to_underlying(config.transcoder)))
 		return std::unexpected(LIL_UNSUPPORTED);
 	config.clock_phy = trans_clock_phy(port);
 	// No borders: blanking spans everything past the active area.
