@@ -464,8 +464,9 @@ struct EdpState {
 // The state of a port and of what drives it, as read_hw_state() reads it back.
 struct HwState {
 	regs::Port port{};
-	// The transcoder that drives the port, on port A in DisplayPort SST mode; the other members
-	// describe it, its pipe and that pipe's primary plane, and are 0 without one.
+	// The transcoder that drives the port, on port A in DisplayPort SST mode. Without one, the
+	// members that describe a transcoder, its pipe or that pipe's plane are 0, except for clock_phy
+	// and those of edp, which describe port_transcoder() then.
 	std::optional<regs::Transcoder> transcoder;
 	bool transcoder_enabled = false;
 	// The PHY that clocks the transcoder, as TRANSCODER_CLK_SEL selects it.

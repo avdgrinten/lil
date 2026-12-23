@@ -210,7 +210,6 @@ ptl::EdpState read_edp_state(GpuImpl<G> *gpu, Transcoder transcoder) {
 // Computes the link of the eDP panel for config's pixel clock, and what else only the panel has.
 template <Generation G>
 LilError compute_edp_config(GpuImpl<G> *gpu, const LilModeInfo &mode, ptl::ModeConfig &config) {
-	// The pipe's DBUF blocks are the firmware's.
 	const auto &boot = gpu->boot_state;
 	const auto &sink = gpu->edp_sink;
 	if (!boot.transcoder || !sink.dpcd_rev)
@@ -333,9 +332,15 @@ DisplayState read_display_state(GpuImpl<G> *gpu) {
 	state.ipc_enabled = get<DISP_ARB_CTL2::IpcEnable>(regs::read<DISP_ARB_CTL2>(mmio));
 	state.pkgc_latency = get<LNL_PKG_C_LATENCY::Latency>(regs::read<LNL_PKG_C_LATENCY>(mmio));
 	read_pm_demand(mmio, state);
+	// Like read_hw_state(), only counts the first transcoder on port A as the panel's.
+	bool found_edp = false;
 	for (auto transcoder : regs::all<Transcoder, G>) {
-		if (!drives_port(regs::read<TRANSCODER_DDI_FUNC_CTL>(mmio, transcoder), Port::A)
-		    && get<TRANSCODER_CONF::Enable>(regs::read<TRANSCODER_CONF>(mmio, transcoder)))
+		if (!found_edp
+		    && drives_port(regs::read<TRANSCODER_DDI_FUNC_CTL>(mmio, transcoder), Port::A)) {
+			found_edp = true;
+			continue;
+		}
+		if (get<TRANSCODER_CONF::Enable>(regs::read<TRANSCODER_CONF>(mmio, transcoder)))
 			state.other_transcoders = true;
 	}
 	return state;
@@ -767,11 +772,14 @@ compute_config(GpuImpl<G> *gpu, Port port, const LilModeInfo &mode) {
 	config.pixel_clock = pixel_clock;
 
 	bool reversal = false;
+	DdbRange pipe_ddb;
 	switch (port) {
 		case Port::A:
 			if (auto err = compute_edp_config(gpu, mode, config); err != LIL_SUCCESS)
 				return std::unexpected(err);
 			reversal = gpu->edp.lane_reversal;
+			// The pipe's DBUF blocks are the firmware's.
+			pipe_ddb = gpu->boot_state.pipe_ddb;
 			break;
 		case Port::Tc1:
 			return std::unexpected(LIL_UNSUPPORTED);
@@ -833,7 +841,7 @@ compute_config(GpuImpl<G> *gpu, Port port, const LilModeInfo &mode) {
 	    .height = u16(mode.vactive),
 	};
 
-	auto wm = compute_watermarks(config, display, gpu->boot_state.pipe_ddb);
+	auto wm = compute_watermarks(config, display, pipe_ddb);
 	if (!wm)
 		return std::unexpected(LIL_UNSUPPORTED);
 	config.wm = *wm;
