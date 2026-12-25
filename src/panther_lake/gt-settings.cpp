@@ -150,9 +150,43 @@ constexpr Setting nonpriv_setting(const char *name, uint8_t slot) {
 	);
 }
 
-// The settings of the render engine, which a reset of the engine loses as well. The workarounds of
-// registers that belong to a context are not among them. Linux: xe_tuning.c, engine_tunings,
-// xe_wa.c, engine_was, xe_hw_engine.c, engine_sr, and xe_reg_whitelist.c, register_whitelist
+// The settings that every engine has, which a reset of the engine loses as well. Linux: xe_wa.c,
+// engine_was, and xe_hw_engine.c, engine_sr
+template <Generation G, typename F>
+void for_each_ring_setting(const ptl::gt::State &gt, Engine engine, F visit) {
+	if (gt.graphics.number() <= 3001)
+		visit(
+		    engine_setting<RING_PSMI_CTL, G>(
+		        engine, "Wa_16023105232", RING_PSMI_CTL::DisableSemaphoreIdleMessage{true}
+		    )
+		);
+
+	constexpr uint8_t uncached = ptl::gt::mocs_uncached;
+	visit(
+	    engine_setting<RING_CMD_CCTL, G>(
+	        engine,
+	        "default MOCS",
+	        RING_CMD_CCTL::WriteMocs{uncached},
+	        RING_CMD_CCTL::ReadMocs{uncached}
+	    )
+	);
+	visit(engine_setting<RING_HWSTAM, G>(engine, "status page", RING_HWSTAM::Masked{~uint32_t{0}}));
+	visit(
+	    engine_setting<RING_GFX_MODE, G>(
+	        engine, "engine mode", RING_GFX_MODE::DisableLegacyMode{true}
+	    )
+	);
+	visit(
+	    engine_setting<RING_CSFE_CHICKEN1, G>(
+	        engine, "priority memory reads", RING_CSFE_CHICKEN1::PriorityMemoryRead{true}
+	    )
+	);
+}
+
+// The settings that only the render engine has, which a reset of the engine loses as well. The
+// workarounds of registers that belong to a context are not among them. Linux: xe_tuning.c,
+// engine_tunings, xe_wa.c, engine_was, xe_hw_engine.c, engine_sr, and xe_reg_whitelist.c,
+// register_whitelist
 template <Generation G, typename F>
 void for_each_render_setting(const ptl::gt::State &gt, F visit) {
 	auto version = gt.graphics.number();
@@ -173,41 +207,18 @@ void for_each_render_setting(const ptl::gt::State &gt, F visit) {
 	visit(
 	    setting<TDL_CHICKEN, G>("Wa_14023061436", TDL_CHICKEN::DisableQidWaitForThreadNotRun{true})
 	);
-	if (version <= 3001)
-		visit(
-		    engine_setting<RING_PSMI_CTL, G>(
-		        Engine::Render, "Wa_16023105232", RING_PSMI_CTL::DisableSemaphoreIdleMessage{true}
-		    )
-		);
-
-	constexpr uint8_t uncached = ptl::gt::mocs_uncached;
-	visit(
-	    engine_setting<RING_CMD_CCTL, G>(
-	        Engine::Render,
-	        "default MOCS",
-	        RING_CMD_CCTL::WriteMocs{uncached},
-	        RING_CMD_CCTL::ReadMocs{uncached}
-	    )
-	);
-	visit(
-	    engine_setting<RING_HWSTAM, G>(
-	        Engine::Render, "status page", RING_HWSTAM::Masked{~uint32_t{0}}
-	    )
-	);
-	visit(
-	    engine_setting<RING_GFX_MODE, G>(
-	        Engine::Render, "engine mode", RING_GFX_MODE::DisableLegacyMode{true}
-	    )
-	);
-	visit(
-	    engine_setting<RING_CSFE_CHICKEN1, G>(
-	        Engine::Render, "priority memory reads", RING_CSFE_CHICKEN1::PriorityMemoryRead{true}
-	    )
-	);
 	visit(setting<RCU_MODE, G>("compute engines", RCU_MODE::ComputeEngines{true}));
 
 	visit(nonpriv_setting<FF_MODE, G>("Wa_14024997852", 0));
 	visit(nonpriv_setting<VFLSKPD, G>("Wa_14024997852", 1));
+}
+
+// Linux has no other settings for the copy engines of this graphics IP.
+template <Generation G, typename F>
+void for_each_engine_setting(const ptl::gt::State &gt, Engine engine, F visit) {
+	for_each_ring_setting<G>(gt, engine, visit);
+	if (engine == Engine::Render)
+		for_each_render_setting<G>(gt, visit);
 }
 
 // The settings of the registers that each context of the render engine has values of its own for.
@@ -237,20 +248,19 @@ void for_each_context_setting(const ptl::gt::State &gt, F visit) {
 		);
 }
 
-// Keeps the render engine's idle delay below the time after which it may power down. Linux:
+// Keeps the engine's idle delay below the time after which it may power down. Linux:
 // xe_hw_engine.c, adjust_idledly(), Wa_16023105232
 template <Generation G>
-void limit_idle_delay(GpuImpl<G> *gpu) {
+void limit_idle_delay(GpuImpl<G> *gpu, Engine engine) {
 	constexpr uint64_t wait_time_unit_ns = 640;
 	const uint64_t khz = gpu->gt.timestamp_khz;
 	if (!khz)
 		return;
 
-	auto delay = ptl::gt::read<RING_IDLEDLY>(gpu, Engine::Render);
-	uint64_t wait_ns = wait_time_unit_ns
-	                   * get<RING_PWRCTX_MAXCNT::IdleWaitTime>(
-	                       ptl::gt::read<RING_PWRCTX_MAXCNT>(gpu, Engine::Render)
-	                   );
+	auto delay = ptl::gt::read<RING_IDLEDLY>(gpu, engine);
+	uint64_t wait_ns =
+	    wait_time_unit_ns
+	    * get<RING_PWRCTX_MAXCNT::IdleWaitTime>(ptl::gt::read<RING_PWRCTX_MAXCNT>(gpu, engine));
 	uint64_t delay_ns = get<RING_IDLEDLY::IdleDelay>(delay) * uint64_t{8'000'000} / khz;
 	if (delay_ns < wait_ns && !get<RING_IDLEDLY::InhibitSwitchUntilPreempted>(delay))
 		return;
@@ -260,8 +270,14 @@ void limit_idle_delay(GpuImpl<G> *gpu) {
 	uint64_t limit = wait_ns ? std::min((wait_ns - 1) * khz / 8'000'000, max_delay) : 0;
 	auto limited =
 	    regs::Value<RING_IDLEDLY, G>{}.set(RING_IDLEDLY::IdleDelay{static_cast<uint32_t>(limit)});
-	lil_log(INFO, "gt: limiting the idle delay from %#x to %#x\n", delay.raw(), limited.raw());
-	ptl::gt::write(gpu, Engine::Render, limited);
+	lil_log(
+	    INFO,
+	    "gt: limiting the idle delay of the %s engine from %#x to %#x\n",
+	    regs::IndexValues<Engine>::values[std::to_underlying(engine)].name,
+	    delay.raw(),
+	    limited.raw()
+	);
+	ptl::gt::write(gpu, engine, limited);
 }
 
 // Calls visit() for each setting, in the order in which they are applied.
@@ -311,7 +327,8 @@ void for_each_setting(const ptl::gt::State &gt, F visit) {
 		));
 	}
 
-	for_each_render_setting<G>(gt, visit);
+	for (auto engine : regs::all<Engine, G>)
+		for_each_engine_setting<G>(gt, engine, visit);
 }
 
 // Linux: xe_reg_sr.c, apply_one_mmio()
@@ -341,7 +358,8 @@ void apply_settings(GpuImpl<G> *gpu) {
 		    != pat_value<PAT_INDEX, G>(pat_table[i]).raw())
 			gpu->gt.pat_programmed = false;
 	}
-	limit_idle_delay(gpu);
+	for (auto engine : regs::all<Engine, G>)
+		limit_idle_delay(gpu, engine);
 }
 
 template <Generation G>
@@ -380,10 +398,12 @@ bool verify_settings(GpuImpl<G> *gpu) {
 template <Generation G>
     requires GenIn<G, regs::PTL>
 size_t engine_registers(
-    const GpuImpl<G> *gpu, std::array<EngineRegister, max_engine_registers> &registers
+    const GpuImpl<G> *gpu,
+    regs::Engine engine,
+    std::array<EngineRegister, max_engine_registers> &registers
 ) {
 	size_t count = 0;
-	for_each_render_setting<G>(gpu->gt, [&](const Setting &s) {
+	for_each_engine_setting<G>(gpu->gt, engine, [&](const Setting &s) {
 		for (size_t i = 0; i < count; i++) {
 			if (registers[i].address == s.address)
 				return;
@@ -417,7 +437,9 @@ size_t context_registers(const GpuImpl<G> *gpu, LilContextRegister *registers) {
 
 template size_t context_registers(const GpuImpl<Generation::PantherLake> *, LilContextRegister *);
 template size_t engine_registers(
-    const GpuImpl<Generation::PantherLake> *, std::array<EngineRegister, max_engine_registers> &
+    const GpuImpl<Generation::PantherLake> *,
+    regs::Engine,
+    std::array<EngineRegister, max_engine_registers> &
 );
 template void apply_settings(GpuImpl<Generation::PantherLake> *);
 template void apply_guc_settings(GpuImpl<Generation::PantherLake> *);

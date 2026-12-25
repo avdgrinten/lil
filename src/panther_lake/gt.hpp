@@ -121,7 +121,7 @@ private:
 	bool awake_ = true;
 };
 
-// A register that a reset of the render engine loses.
+// A register that a reset of its engine loses.
 struct EngineRegister {
 	uint32_t address = 0;
 	bool masked = false;
@@ -129,12 +129,14 @@ struct EngineRegister {
 
 inline constexpr size_t max_engine_registers = 24;
 
-// Lists the registers of the render engine that apply_settings() programs, each once, and returns
-// how many there are.
+// Lists the registers of the engine that apply_settings() programs, each once, and returns how many
+// there are.
 template <Generation G>
     requires GenIn<G, regs::PTL>
 size_t engine_registers(
-    const GpuImpl<G> *gpu, std::array<EngineRegister, max_engine_registers> &registers
+    const GpuImpl<G> *gpu,
+    regs::Engine engine,
+    std::array<EngineRegister, max_engine_registers> &registers
 );
 
 // Implements LilGpu::context_registers().

@@ -137,7 +137,7 @@ void write_ads(GpuImpl<G> *gpu, const FirmwareInfo &firmware, const LilGucBuffer
 		saved[num_saved++] = saved_register(gpu->gt, reg);
 	};
 	std::array<gt::EngineRegister, gt::max_engine_registers> registers;
-	auto num_registers = gt::engine_registers(gpu, registers);
+	auto num_registers = gt::engine_registers(gpu, regs::Engine::Render, registers);
 	for (size_t i = 0; i < num_registers; i++)
 		save(registers[i]);
 	for (auto address :
