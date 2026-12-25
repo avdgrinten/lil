@@ -315,6 +315,7 @@ LilGtInfo info(const GpuImpl<G> *gpu) {
 	    .ip_minor = gt.graphics.release,
 	    .ip_revision = gt.graphics.revision,
 	    .timestamp_frequency = gt.timestamp_khz * 1000,
+	    .compression = gt.compression,
 	    .geometry_dss{},
 	    .compute_dss{},
 	    .eus_per_dss = topology.eus,

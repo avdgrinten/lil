@@ -326,6 +326,8 @@ typedef struct LilGtInfo {
 	uint16_t ip_revision;
 	// How often the timestamps of the engines count per second.
 	uint32_t timestamp_frequency;
+	// Whether the firmware has reserved memory for the metadata of compressed memory.
+	bool compression;
 	// A bit per dual subslice (DSS, Xe core) that can render, and per one that can compute.
 	uint32_t geometry_dss[LIL_NUM_DSS_MASKS];
 	uint32_t compute_dss[LIL_NUM_DSS_MASKS];
