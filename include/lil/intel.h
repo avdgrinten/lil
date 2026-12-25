@@ -310,6 +310,32 @@ typedef struct LilContextRegister {
 	uint8_t instance;
 } LilContextRegister;
 
+#define LIL_NUM_DSS_MASKS 3
+
+// What drivers in userspace need to know about the main GT.
+typedef struct LilGtInfo {
+	// The version of the graphics IP, such as 30.01.
+	uint16_t ip_major;
+	uint16_t ip_minor;
+	uint16_t ip_revision;
+	// How often the timestamps of the engines count per second.
+	uint32_t timestamp_frequency;
+	// A bit per dual subslice (DSS, Xe core) that can render, and per one that can compute.
+	uint32_t geometry_dss[LIL_NUM_DSS_MASKS];
+	uint32_t compute_dss[LIL_NUM_DSS_MASKS];
+	// A bit per execution unit of each DSS.
+	uint32_t eus_per_dss;
+	// A bit per L3 bank, 32 for each node.
+	uint64_t l3_banks;
+} LilGtInfo;
+
+// The clocks of an engine, in ticks of its timestamps.
+typedef struct LilEngineClocks {
+	uint64_t timestamp;
+	// For how long the engine has executed its current context, since that was created.
+	uint64_t context_runtime;
+} LilEngineClocks;
+
 // The frequencies of the GT in MHz.
 typedef struct LilGtFrequencies {
 	unsigned actual;
@@ -366,6 +392,9 @@ typedef struct LilGpu {
 	// the frequency of the GT, which guc_load() leaves at the highest one.
 	void (*guc_abandon)(struct LilGpu *gpu);
 	void (*gt_frequencies)(struct LilGpu *gpu, LilGtFrequencies *frequencies);
+	void (*gt_info)(struct LilGpu *gpu, LilGtInfo *info);
+	// Returns false if the GT does not wake up.
+	bool (*engine_clocks)(struct LilGpu *gpu, LilEngine engine, LilEngineClocks *clocks);
 
 	void *dev;
 } LilGpu;

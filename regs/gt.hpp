@@ -841,6 +841,37 @@ struct RCS_CURRENT_LRCA : Register<RCS_CURRENT_LRCA> {
 	static constexpr auto addresses = at(0x2240);
 };
 
+// The clock of the engine, and for how long it has executed the current context, both in ticks of
+// the GT's timestamps
+//
+// PTL: regs/xe_engine_regs.h, RING_TIMESTAMP
+struct RCS_TIMESTAMP : Register<RCS_TIMESTAMP> {
+	static constexpr Gens gens = PTL;
+	static constexpr Access access = Access::RO;
+	static constexpr auto addresses = at(0x2358);
+};
+
+// PTL: regs/xe_engine_regs.h, RING_TIMESTAMP_UDW
+struct RCS_TIMESTAMP_HIGH : Register<RCS_TIMESTAMP_HIGH> {
+	static constexpr Gens gens = PTL;
+	static constexpr Access access = Access::RO;
+	static constexpr auto addresses = at(0x235C);
+};
+
+// PTL: regs/xe_engine_regs.h, RING_CTX_TIMESTAMP
+struct RCS_CTX_TIMESTAMP : Register<RCS_CTX_TIMESTAMP> {
+	static constexpr Gens gens = PTL;
+	static constexpr Access access = Access::RO;
+	static constexpr auto addresses = at(0x23A8);
+};
+
+// PTL: regs/xe_engine_regs.h, RING_CTX_TIMESTAMP_UDW
+struct RCS_CTX_TIMESTAMP_HIGH : Register<RCS_CTX_TIMESTAMP_HIGH> {
+	static constexpr Gens gens = PTL;
+	static constexpr Access access = Access::RO;
+	static constexpr auto addresses = at(0x23AC);
+};
+
 static_assert(check<
               RCS_PSMI_CTL,
               RCS_PWRCTX_MAXCNT,
@@ -864,6 +895,10 @@ static_assert(check<
               RCS_INSTDONE,
               RCS_EIR,
               RCS_ESR,
-              RCS_CURRENT_LRCA>());
+              RCS_CURRENT_LRCA,
+              RCS_TIMESTAMP,
+              RCS_TIMESTAMP_HIGH,
+              RCS_CTX_TIMESTAMP,
+              RCS_CTX_TIMESTAMP_HIGH>());
 
 } // namespace regs::gt

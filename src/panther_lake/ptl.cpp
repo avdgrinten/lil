@@ -313,6 +313,13 @@ bool init_gpu(GpuImpl<G> *gpu) {
 		gpu->gt_frequencies = [](LilGpu *lil_gpu, LilGtFrequencies *frequencies) {
 			*frequencies = guc::frequencies(GpuImpl<G>::from(lil_gpu));
 		};
+		gpu->gt_info = [](LilGpu *lil_gpu, LilGtInfo *info) {
+			*info = gt::info(GpuImpl<G>::from(lil_gpu));
+		};
+		gpu->engine_clocks = [](LilGpu *lil_gpu, LilEngine engine, LilEngineClocks *clocks) {
+			lil_assert(engine == LIL_ENGINE_RENDER);
+			return gt::engine_clocks(GpuImpl<G>::from(lil_gpu), *clocks);
+		};
 	} else {
 		lil_log(WARNING, "gt: the GPU can only be used for the display\n");
 	}

@@ -151,6 +151,16 @@ template <Generation G>
     requires GenIn<G, regs::PTL>
 bool verify_settings(GpuImpl<G> *gpu);
 
+// Implements LilGpu::gt_info().
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+LilGtInfo info(const GpuImpl<G> *gpu);
+
+// Implements LilGpu::engine_clocks().
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+bool engine_clocks(GpuImpl<G> *gpu, LilEngineClocks &clocks);
+
 // Sets the GT up; false if it cannot be used, which does not affect the display.
 template <Generation G>
     requires GenIn<G, regs::PTL>
