@@ -85,6 +85,16 @@ bool has_discontiguous_dss_groups(const ptl::gt::Topology &topology) {
 	return false;
 }
 
+// The settings that a reset of the GuC loses. Linux: xe_wa.c, gt_was
+template <Generation G, typename F>
+void for_each_guc_setting(F visit) {
+	visit(
+	    setting<GUC_INTR_CHICKEN, G>(
+	        "Wa_16028005424", GUC_INTR_CHICKEN::DisableSignalingEngines{true}
+	    )
+	);
+}
+
 // Linux: xe_tuning.c, gt_tunings, and xe_wa.c, gt_was
 template <Generation G, typename F>
 void for_each_gt_tuning(const ptl::gt::State &gt, F visit) {
@@ -111,11 +121,6 @@ void for_each_gt_tuning(const ptl::gt::State &gt, F visit) {
 	visit(
 	    setting<STATELESS_COMPRESSION_CTRL, G>(
 	        "stateless compression", STATELESS_COMPRESSION_CTRL::UnifiedFormat{0}
-	    )
-	);
-	visit(
-	    setting<GUC_INTR_CHICKEN, G>(
-	        "Wa_16028005424", GUC_INTR_CHICKEN::DisableSignalingEngines{true}
 	    )
 	);
 }
@@ -236,6 +241,7 @@ void for_each_setting(const ptl::gt::State &gt, F visit) {
 	}
 
 	for_each_gt_tuning<G>(gt, visit);
+	for_each_guc_setting<G>(visit);
 
 	// Linux: xe_mocs.c, __init_mocs_table()
 	for (auto i : regs::all<MocsIndex, G>) {
@@ -256,6 +262,17 @@ void for_each_setting(const ptl::gt::State &gt, F visit) {
 	for_each_render_setting<G>(gt, visit);
 }
 
+// Linux: xe_reg_sr.c, apply_one_mmio()
+template <Generation G>
+void apply(GpuImpl<G> *gpu, const Setting &s) {
+	uint32_t rest = 0;
+	if (s.masked)
+		rest = s.mask << 16;
+	else if (s.mask != ~uint32_t{0})
+		rest = ptl::gt::read_raw(gpu, s.address) & ~s.mask;
+	ptl::gt::write_raw(gpu, s.address, rest | s.value);
+}
+
 } // namespace
 
 namespace ptl::gt {
@@ -263,15 +280,7 @@ namespace ptl::gt {
 template <Generation G>
     requires GenIn<G, regs::PTL>
 void apply_settings(GpuImpl<G> *gpu) {
-	// Linux: xe_reg_sr.c, apply_one_mmio()
-	for_each_setting<G>(gpu->gt, [&](const Setting &s) {
-		uint32_t rest = 0;
-		if (s.masked)
-			rest = s.mask << 16;
-		else if (s.mask != ~uint32_t{0})
-			rest = read_raw(gpu, s.address) & ~s.mask;
-		write_raw(gpu, s.address, rest | s.value);
-	});
+	for_each_setting<G>(gpu->gt, [&](const Setting &s) { apply(gpu, s); });
 
 	// Scanout depends on the PAT, so that is only used if it holds what lil wrote.
 	gpu->gt.pat_programmed = true;
@@ -281,6 +290,12 @@ void apply_settings(GpuImpl<G> *gpu) {
 			gpu->gt.pat_programmed = false;
 	}
 	limit_idle_delay(gpu);
+}
+
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+void apply_guc_settings(GpuImpl<G> *gpu) {
+	for_each_guc_setting<G>([&](const Setting &s) { apply(gpu, s); });
 }
 
 template <Generation G>
@@ -310,7 +325,28 @@ bool verify_settings(GpuImpl<G> *gpu) {
 	return !different;
 }
 
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+size_t engine_registers(
+    const GpuImpl<G> *gpu, std::array<EngineRegister, max_engine_registers> &registers
+) {
+	size_t count = 0;
+	for_each_render_setting<G>(gpu->gt, [&](const Setting &s) {
+		for (size_t i = 0; i < count; i++) {
+			if (registers[i].address == s.address)
+				return;
+		}
+		lil_assert(count < registers.size());
+		registers[count++] = {.address = s.address, .masked = s.masked};
+	});
+	return count;
+}
+
+template size_t engine_registers(
+    const GpuImpl<Generation::PantherLake> *, std::array<EngineRegister, max_engine_registers> &
+);
 template void apply_settings(GpuImpl<Generation::PantherLake> *);
+template void apply_guc_settings(GpuImpl<Generation::PantherLake> *);
 template bool verify_settings(GpuImpl<Generation::PantherLake> *);
 
 } // namespace ptl::gt

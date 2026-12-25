@@ -78,6 +78,8 @@ sources = files(
 	'src/panther_lake/crtc.cpp',
 	'src/panther_lake/gt-settings.cpp',
 	'src/panther_lake/gt.cpp',
+	'src/panther_lake/guc-ads.cpp',
+	'src/panther_lake/guc.cpp',
 	'src/panther_lake/hdmi.cpp',
 	'src/panther_lake/link.cpp',
 	'src/panther_lake/panel.cpp',

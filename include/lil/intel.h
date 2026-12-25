@@ -243,6 +243,30 @@ typedef enum LilInterruptEnableMask {
 	VSYNC_C
 } LilInterruptEnableMask;
 
+// Memory that the GuC accesses, zeroed and mapped at address in the GTT.
+typedef struct LilGucBuffer {
+	void *data;
+	GpuAddr address;
+	size_t size;
+} LilGucBuffer;
+
+// The buffers that the GuC needs. They are in use from guc_load() on, also if that fails. The
+// addresses are from 8 MiB to 0xFEE00000, the only part of the GTT that the GuC can access.
+typedef struct LilGucBuffers {
+	// Mapped with PAT index 2: the contents of the firmware file ...
+	LilGucBuffer firmware;
+	// ... the data structures that lil passes to the firmware ...
+	LilGucBuffer ads;
+	// ... what the firmware logs ...
+	LilGucBuffer log;
+	// ... and the hwconfig table, a description of the GPU that its drivers in userspace need.
+	LilGucBuffer hwconfig;
+	// The queues of page faults. They are mapped with PAT index 3, not cached by the CPU, and
+	// contiguous for the GPU's DMA, starting at fault_queues_dma.
+	LilGucBuffer fault_queues;
+	uint64_t fault_queues_dma;
+} LilGucBuffers;
+
 typedef struct LilGpu {
 	uint32_t max_connectors;
 	uint32_t num_connectors;
@@ -275,6 +299,15 @@ typedef struct LilGpu {
 	LilError (*check_modeset)(
 	    struct LilGpu *gpu, size_t count, struct LilCrtc *const *crtcs, const LilModeInfo *modes
 	);
+
+	// The file with the GuC's firmware, by its path in linux-firmware. NULL, as the two functions
+	// below, if lil cannot load it; the GPU can only be used for the display then.
+	const char *guc_firmware;
+	// Checks the contents of that file and sets the size of each buffer for guc_load().
+	LilError (*guc_buffer_sizes)(const void *firmware, size_t size, LilGucBuffers *buffers);
+	// Loads and starts the GuC, and returns the size of the hwconfig table in hwconfig_size. This
+	// may take seconds if it fails.
+	LilError (*guc_load)(struct LilGpu *gpu, const LilGucBuffers *buffers, size_t *hwconfig_size);
 
 	void *dev;
 } LilGpu;

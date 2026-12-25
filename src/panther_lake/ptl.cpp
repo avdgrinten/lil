@@ -7,6 +7,7 @@
 #include "src/gpu.hpp"
 #include "src/gtt.hpp"
 #include "src/panther_lake/gt.hpp"
+#include "src/panther_lake/guc.hpp"
 #include "src/panther_lake/ptl.hpp"
 #include "src/vbt/blocks.hpp"
 
@@ -298,8 +299,16 @@ bool init_gpu(GpuImpl<G> *gpu) {
 
 	gpu->scanout_needs_flush = true;
 
-	if (!gt::init(gpu))
+	// The GuC accesses its buffers through the PAT entries of vmem_map().
+	if (gt::init(gpu) && gpu->gt.pat_programmed) {
+		gpu->guc_firmware = "xe/ptl_guc_70.bin";
+		gpu->guc_buffer_sizes = guc::buffer_sizes;
+		gpu->guc_load = [](LilGpu *lil_gpu, const LilGucBuffers *buffers, size_t *hwconfig_size) {
+			return guc::load(GpuImpl<G>::from(lil_gpu), *buffers, hwconfig_size);
+		};
+	} else {
 		lil_log(WARNING, "gt: the GPU can only be used for the display\n");
+	}
 
 	return true;
 }
