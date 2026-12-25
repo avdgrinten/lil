@@ -243,6 +243,15 @@ typedef enum LilInterruptEnableMask {
 	VSYNC_C
 } LilInterruptEnableMask;
 
+// The engines of the GT that lil sets up: the render engine and the copy engines BCS0 and BCS8. The
+// GuC knows the latter as the first and the second copy engine.
+typedef enum LilEngine {
+	LIL_ENGINE_RENDER,
+	LIL_ENGINE_COPY0,
+	LIL_ENGINE_COPY8,
+	LIL_NUM_ENGINES
+} LilEngine;
+
 typedef struct LilGpu {
 	uint32_t max_connectors;
 	uint32_t num_connectors;

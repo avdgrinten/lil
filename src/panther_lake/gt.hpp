@@ -2,6 +2,7 @@
 
 #include <array>
 #include <lil/imports.h>
+#include <lil/intel.h>
 #include <stdint.h>
 #include <utility>
 
@@ -59,6 +60,8 @@ struct State {
 	uint32_t timestamp_khz = 0;
 	// Whether the firmware has reserved memory for the metadata of compressed memory.
 	bool compression = false;
+	// Whether compute work can be preempted in the middle of a thread.
+	bool mid_thread_preemption = false;
 	// Whether reads have to flush the writes before them.
 	bool flush_writes = false;
 	// Whether lil has given up on STEER_SEMAPHORE and reported it.
@@ -117,6 +120,33 @@ private:
 	GpuImpl<G> *gpu_;
 	bool awake_ = true;
 };
+
+// A register of which each context of the render engine has its own value. It is set from within
+// the first context, from which the others are copied.
+struct ContextRegister {
+	uint32_t address = 0;
+	// The bits to change, and what to change them to.
+	uint32_t mask = 0;
+	uint32_t value = 0;
+	// Whether the upper half of a write selects the bits of the lower half that change. Otherwise,
+	// the other bits have to be read before.
+	bool masked = false;
+	// Whether the register has several instances. A write goes to all of them, but a read has to
+	// select one that exists, such as this one.
+	bool replicated = false;
+	uint8_t group = 0;
+	uint8_t instance = 0;
+};
+
+inline constexpr size_t max_context_registers = 8;
+
+// Lists the registers that the first context has to set, workarounds and tuning, and returns how
+// many there are.
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+size_t context_registers(
+    const GpuImpl<G> *gpu, std::array<ContextRegister, max_context_registers> &registers
+);
 
 // Programs the registers of the GT, which is awake, that do not depend on what runs on it.
 template <Generation G>

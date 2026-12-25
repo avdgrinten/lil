@@ -268,11 +268,14 @@ bool init(GpuImpl<G> *gpu) {
 	gt.timestamp_khz = read_timestamp_khz(gpu);
 	// Linux: xe_device.c, probe_has_flat_ccs()
 	gt.compression = get<FLAT_CCS_BASE_RANGE_LOWER::Enable>(read<FLAT_CCS_BASE_RANGE_LOWER>(gpu));
+	// Linux: xe_hw_engine.c, xe_rtp_cfeg_wmtp_disabled()
+	gt.mid_thread_preemption = !get<FUSE4::MidThreadPreemptionDisabled>(read<FUSE4>(gpu));
 	lil_log(
 	    INFO,
-	    "gt: timestamps at %u kHz, compression %s\n",
+	    "gt: timestamps at %u kHz, compression %s, preemption %s\n",
 	    gt.timestamp_khz,
-	    gt.compression ? "available" : "disabled by the firmware"
+	    gt.compression ? "available" : "disabled by the firmware",
+	    gt.mid_thread_preemption ? "within threads" : "between thread groups"
 	);
 
 	auto pat = [&](uint8_t i) { return read<PAT_INDEX>(gpu, static_cast<PatIndex>(i)).raw(); };
