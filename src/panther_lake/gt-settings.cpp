@@ -7,6 +7,7 @@
 #include "src/panther_lake/ptl.hpp"
 
 using namespace regs::gt;
+using regs::Engine;
 using regs::get;
 using regs::MocsIndex;
 using regs::NonPrivSlot;
@@ -35,6 +36,17 @@ constexpr Setting setting(const char *name, Fs... fields) {
 	return {
 	    .name = name,
 	    .address = Reg::addresses[0],
+	    .masked = Reg::masked,
+	    .mask = regs::detail::mask_of<Reg, G>(fields...),
+	    .value = regs::Value<Reg, G>{}.set(fields...).raw(),
+	};
+}
+
+template <typename Reg, Generation G, typename... Fs>
+constexpr Setting engine_setting(Engine engine, const char *name, Fs... fields) {
+	return {
+	    .name = name,
+	    .address = Reg::addresses[std::to_underlying(engine)],
 	    .masked = Reg::masked,
 	    .mask = regs::detail::mask_of<Reg, G>(fields...),
 	    .value = regs::Value<Reg, G>{}.set(fields...).raw(),
@@ -158,22 +170,33 @@ void for_each_render_setting(const ptl::gt::State &gt, F visit) {
 	);
 	if (version <= 3001)
 		visit(
-		    setting<RCS_PSMI_CTL, G>(
-		        "Wa_16023105232", RCS_PSMI_CTL::DisableSemaphoreIdleMessage{true}
+		    engine_setting<RING_PSMI_CTL, G>(
+		        Engine::Render, "Wa_16023105232", RING_PSMI_CTL::DisableSemaphoreIdleMessage{true}
 		    )
 		);
 
 	constexpr uint8_t uncached = ptl::gt::mocs_uncached;
 	visit(
-	    setting<RCS_CMD_CCTL, G>(
-	        "default MOCS", RCS_CMD_CCTL::WriteMocs{uncached}, RCS_CMD_CCTL::ReadMocs{uncached}
+	    engine_setting<RING_CMD_CCTL, G>(
+	        Engine::Render,
+	        "default MOCS",
+	        RING_CMD_CCTL::WriteMocs{uncached},
+	        RING_CMD_CCTL::ReadMocs{uncached}
 	    )
 	);
-	visit(setting<RCS_HWSTAM, G>("status page", RCS_HWSTAM::Masked{~uint32_t{0}}));
-	visit(setting<RCS_GFX_MODE, G>("engine mode", RCS_GFX_MODE::DisableLegacyMode{true}));
 	visit(
-	    setting<RCS_CSFE_CHICKEN1, G>(
-	        "priority memory reads", RCS_CSFE_CHICKEN1::PriorityMemoryRead{true}
+	    engine_setting<RING_HWSTAM, G>(
+	        Engine::Render, "status page", RING_HWSTAM::Masked{~uint32_t{0}}
+	    )
+	);
+	visit(
+	    engine_setting<RING_GFX_MODE, G>(
+	        Engine::Render, "engine mode", RING_GFX_MODE::DisableLegacyMode{true}
+	    )
+	);
+	visit(
+	    engine_setting<RING_CSFE_CHICKEN1, G>(
+	        Engine::Render, "priority memory reads", RING_CSFE_CHICKEN1::PriorityMemoryRead{true}
 	    )
 	);
 	visit(setting<RCU_MODE, G>("compute engines", RCU_MODE::ComputeEngines{true}));
@@ -191,20 +214,22 @@ void limit_idle_delay(GpuImpl<G> *gpu) {
 	if (!khz)
 		return;
 
-	auto delay = ptl::gt::read<RCS_IDLEDLY>(gpu);
-	uint64_t wait_ns =
-	    wait_time_unit_ns
-	    * get<RCS_PWRCTX_MAXCNT::IdleWaitTime>(ptl::gt::read<RCS_PWRCTX_MAXCNT>(gpu));
-	uint64_t delay_ns = get<RCS_IDLEDLY::IdleDelay>(delay) * uint64_t{8'000'000} / khz;
-	if (delay_ns < wait_ns && !get<RCS_IDLEDLY::InhibitSwitchUntilPreempted>(delay))
+	auto delay = ptl::gt::read<RING_IDLEDLY>(gpu, Engine::Render);
+	uint64_t wait_ns = wait_time_unit_ns
+	                   * get<RING_PWRCTX_MAXCNT::IdleWaitTime>(
+	                       ptl::gt::read<RING_PWRCTX_MAXCNT>(gpu, Engine::Render)
+	                   );
+	uint64_t delay_ns = get<RING_IDLEDLY::IdleDelay>(delay) * uint64_t{8'000'000} / khz;
+	if (delay_ns < wait_ns && !get<RING_IDLEDLY::InhibitSwitchUntilPreempted>(delay))
 		return;
 
-	constexpr uint64_t max_delay = regs::detail::mask_of<RCS_IDLEDLY, G>(RCS_IDLEDLY::IdleDelay{});
+	constexpr uint64_t max_delay =
+	    regs::detail::mask_of<RING_IDLEDLY, G>(RING_IDLEDLY::IdleDelay{});
 	uint64_t limit = wait_ns ? std::min((wait_ns - 1) * khz / 8'000'000, max_delay) : 0;
 	auto limited =
-	    regs::Value<RCS_IDLEDLY, G>{}.set(RCS_IDLEDLY::IdleDelay{static_cast<uint32_t>(limit)});
+	    regs::Value<RING_IDLEDLY, G>{}.set(RING_IDLEDLY::IdleDelay{static_cast<uint32_t>(limit)});
 	lil_log(INFO, "gt: limiting the idle delay from %#x to %#x\n", delay.raw(), limited.raw());
-	ptl::gt::write(gpu, limited);
+	ptl::gt::write(gpu, Engine::Render, limited);
 }
 
 // Calls visit() for each setting, in the order in which they are applied.
