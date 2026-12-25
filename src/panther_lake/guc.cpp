@@ -221,31 +221,34 @@ void log_registers(GpuImpl<G> *gpu) {
 		);
 }
 
-// Logs what the render engine is doing, while the GT is awake.
+// Logs what the engine is doing, while the GT is awake.
 template <Generation G>
-void log_engine(GpuImpl<G> *gpu) {
+void log_engine(GpuImpl<G> *gpu, Engine engine) {
 	using namespace regs::gt;
+	auto name = regs::IndexValues<Engine>::values[std::to_underlying(engine)].name;
 	lil_log(
 	    ERROR,
-	    "gt: render engine: context %#x, ring %#x (control %#x) from %#x to %#x, status page %#x\n",
-	    ptl::gt::read<RING_CURRENT_LRCA>(gpu, Engine::Render).raw(),
-	    ptl::gt::read<RING_START>(gpu, Engine::Render).raw(),
-	    ptl::gt::read<RING_CTL>(gpu, Engine::Render).raw(),
-	    ptl::gt::read<RING_HEAD>(gpu, Engine::Render).raw(),
-	    ptl::gt::read<RING_TAIL>(gpu, Engine::Render).raw(),
-	    ptl::gt::read<RING_HWS_PGA>(gpu, Engine::Render).raw()
+	    "gt: %s engine: context %#x, ring %#x (control %#x) from %#x to %#x, status page %#x\n",
+	    name,
+	    ptl::gt::read<RING_CURRENT_LRCA>(gpu, engine).raw(),
+	    ptl::gt::read<RING_START>(gpu, engine).raw(),
+	    ptl::gt::read<RING_CTL>(gpu, engine).raw(),
+	    ptl::gt::read<RING_HEAD>(gpu, engine).raw(),
+	    ptl::gt::read<RING_TAIL>(gpu, engine).raw(),
+	    ptl::gt::read<RING_HWS_PGA>(gpu, engine).raw()
 	);
 	lil_log(
 	    ERROR,
-	    "gt: render engine: command %#x at %#x%08x, units done %#x, errors %#x and %#x, masked "
+	    "gt: %s engine: command %#x at %#x%08x, units done %#x, errors %#x and %#x, masked "
 	    "interrupts %#x\n",
-	    ptl::gt::read<RING_IPEHR>(gpu, Engine::Render).raw(),
-	    ptl::gt::read<RING_ACTHD_HIGH>(gpu, Engine::Render).raw(),
-	    ptl::gt::read<RING_ACTHD>(gpu, Engine::Render).raw(),
-	    ptl::gt::read<RING_INSTDONE>(gpu, Engine::Render).raw(),
-	    ptl::gt::read<RING_EIR>(gpu, Engine::Render).raw(),
-	    ptl::gt::read<RING_ESR>(gpu, Engine::Render).raw(),
-	    ptl::gt::read<RING_IMR>(gpu, Engine::Render).raw()
+	    name,
+	    ptl::gt::read<RING_IPEHR>(gpu, engine).raw(),
+	    ptl::gt::read<RING_ACTHD_HIGH>(gpu, engine).raw(),
+	    ptl::gt::read<RING_ACTHD>(gpu, engine).raw(),
+	    ptl::gt::read<RING_INSTDONE>(gpu, engine).raw(),
+	    ptl::gt::read<RING_EIR>(gpu, engine).raw(),
+	    ptl::gt::read<RING_ESR>(gpu, engine).raw(),
+	    ptl::gt::read<RING_IMR>(gpu, engine).raw()
 	);
 }
 
@@ -793,7 +796,8 @@ template <Generation G>
     requires GenIn<G, regs::PTL>
 void abandon(GpuImpl<G> *gpu) {
 	gt::ForceWake<G> wake{gpu};
-	log_engine(gpu);
+	for (auto engine : regs::all<Engine, G>)
+		log_engine(gpu, engine);
 	give_up(gpu);
 }
 

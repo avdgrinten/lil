@@ -317,8 +317,9 @@ bool init_gpu(GpuImpl<G> *gpu) {
 			*info = gt::info(GpuImpl<G>::from(lil_gpu));
 		};
 		gpu->engine_clocks = [](LilGpu *lil_gpu, LilEngine engine, LilEngineClocks *clocks) {
-			lil_assert(engine == LIL_ENGINE_RENDER);
-			return gt::engine_clocks(GpuImpl<G>::from(lil_gpu), *clocks);
+			return gt::engine_clocks(
+			    GpuImpl<G>::from(lil_gpu), static_cast<regs::Engine>(engine), *clocks
+			);
 		};
 	} else {
 		lil_log(WARNING, "gt: the GPU can only be used for the display\n");

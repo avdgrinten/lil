@@ -334,13 +334,12 @@ LilGtInfo info(const GpuImpl<G> *gpu) {
 
 template <Generation G>
     requires GenIn<G, regs::PTL>
-bool engine_clocks(GpuImpl<G> *gpu, LilEngineClocks &clocks) {
+bool engine_clocks(GpuImpl<G> *gpu, regs::Engine engine, LilEngineClocks &clocks) {
 	ForceWake<G> wake{gpu};
 	if (!wake.awake())
 		return false;
-	clocks.timestamp = read_counter<RING_TIMESTAMP, RING_TIMESTAMP_HIGH>(gpu, Engine::Render);
-	clocks.context_runtime =
-	    read_counter<RING_CTX_TIMESTAMP, RING_CTX_TIMESTAMP_HIGH>(gpu, Engine::Render);
+	clocks.timestamp = read_counter<RING_TIMESTAMP, RING_TIMESTAMP_HIGH>(gpu, engine);
+	clocks.context_runtime = read_counter<RING_CTX_TIMESTAMP, RING_CTX_TIMESTAMP_HIGH>(gpu, engine);
 	return true;
 }
 
@@ -349,6 +348,6 @@ template void write_raw(GpuImpl<Generation::PantherLake> *, uint32_t, uint32_t);
 template class ForceWake<Generation::PantherLake>;
 template bool init(GpuImpl<Generation::PantherLake> *);
 template LilGtInfo info(const GpuImpl<Generation::PantherLake> *);
-template bool engine_clocks(GpuImpl<Generation::PantherLake> *, LilEngineClocks &);
+template bool engine_clocks(GpuImpl<Generation::PantherLake> *, regs::Engine, LilEngineClocks &);
 
 } // namespace ptl::gt

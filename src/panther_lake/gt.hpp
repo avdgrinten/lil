@@ -167,7 +167,7 @@ LilGtInfo info(const GpuImpl<G> *gpu);
 // Implements LilGpu::engine_clocks().
 template <Generation G>
     requires GenIn<G, regs::PTL>
-bool engine_clocks(GpuImpl<G> *gpu, LilEngineClocks &clocks);
+bool engine_clocks(GpuImpl<G> *gpu, regs::Engine engine, LilEngineClocks &clocks);
 
 // Sets the GT up; false if it cannot be used, which does not affect the display.
 template <Generation G>
