@@ -96,6 +96,12 @@ void write(GpuImpl<G> *gpu, regs::Value<Reg, G> value) {
 	write_raw(gpu, Reg::addresses[0], value.raw());
 }
 
+template <regs::IndexedRegister Reg, Generation G>
+void write(GpuImpl<G> *gpu, regs::detail::index_t<Reg> index, regs::Value<Reg, G> value) {
+	static_assert(!Reg::masked);
+	write_raw(gpu, Reg::addresses[regs::detail::slot<Reg, G>(index)], value.raw());
+}
+
 // Keeps the main GT awake for as long as it exists.
 template <Generation G>
     requires GenIn<G, regs::PTL>

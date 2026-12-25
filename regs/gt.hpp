@@ -43,6 +43,16 @@ struct IndexValues<DssFuse> {
 	static constexpr IndexValue values[] = {{"DSS 0", PTL}, {"DSS 32", PTL}, {"DSS 64", PTL}};
 };
 
+// The engines of the main GT that lil sets up.
+//
+// PTL: xe_hw_engine.c, engine_infos[]
+enum class Engine : uint8_t { Render, Copy0, Copy8 };
+
+template <>
+struct IndexValues<Engine> {
+	static constexpr IndexValue values[] = {{"render", PTL}, {"BCS0", PTL}, {"BCS8", PTL}};
+};
+
 // The registers of the render engine that let userspace access registers.
 enum class NonPrivSlot : uint8_t {};
 
@@ -593,17 +603,21 @@ static_assert(check<
               RT_CTRL,
               TDL_CHICKEN>());
 
-#pragma mark - Render engine
+#pragma mark - Engines
 
-// The registers of the render engine (RCS) are at 0x2000.
+// The registers that all engines have follow each other in the same way, from a different address
+// on for each engine.
 //
-// PTL: regs/xe_engine_regs.h, RENDER_RING_BASE
+// PTL: regs/xe_engine_regs.h, RENDER_RING_BASE, BLT_RING_BASE and XEHPC_BCS8_RING_BASE
+constexpr auto per_engine(uint32_t offset) {
+	return per<Engine>({0x2000 + offset, 0x22000 + offset, 0x3EE000 + offset});
+}
 
 // PTL: regs/xe_engine_regs.h, RING_PSMI_CTL
-struct RCS_PSMI_CTL : Register<RCS_PSMI_CTL> {
+struct RING_PSMI_CTL : Register<RING_PSMI_CTL> {
 	static constexpr Gens gens = PTL;
 	static constexpr bool masked = true;
-	static constexpr auto addresses = at(0x2050);
+	static constexpr auto addresses = per_engine(0x50);
 
 	struct DisableSemaphoreIdleMessage : Field<bool, bit(12)> {};
 
@@ -611,9 +625,9 @@ struct RCS_PSMI_CTL : Register<RCS_PSMI_CTL> {
 };
 
 // PTL: regs/xe_engine_regs.h, RING_PWRCTX_MAXCNT
-struct RCS_PWRCTX_MAXCNT : Register<RCS_PWRCTX_MAXCNT> {
+struct RING_PWRCTX_MAXCNT : Register<RING_PWRCTX_MAXCNT> {
 	static constexpr Gens gens = PTL;
-	static constexpr auto addresses = at(0x2054);
+	static constexpr auto addresses = per_engine(0x54);
 
 	// How long the engine is idle before it may power down, in 640 ns.
 	struct IdleWaitTime : Field<uint32_t, bits(19, 0)> {};
@@ -622,9 +636,9 @@ struct RCS_PWRCTX_MAXCNT : Register<RCS_PWRCTX_MAXCNT> {
 };
 
 // PTL: regs/xe_engine_regs.h, RING_IDLEDLY
-struct RCS_IDLEDLY : Register<RCS_IDLEDLY> {
+struct RING_IDLEDLY : Register<RING_IDLEDLY> {
 	static constexpr Gens gens = PTL;
-	static constexpr auto addresses = at(0x223C);
+	static constexpr auto addresses = per_engine(0x23C);
 
 	struct InhibitSwitchUntilPreempted : Field<bool, bit(31)> {};
 	// How long the engine waits before it reports that it is idle, in 8 periods of its timestamps.
@@ -658,25 +672,25 @@ struct RCS_FORCE_TO_NONPRIV : Register<RCS_FORCE_TO_NONPRIV> {
 // The address of the engine's status page
 //
 // PTL: regs/xe_engine_regs.h, RING_HWS_PGA
-struct RCS_HWS_PGA : Register<RCS_HWS_PGA> {
+struct RING_HWS_PGA : Register<RING_HWS_PGA> {
 	static constexpr Gens gens = PTL;
-	static constexpr auto addresses = at(0x2080);
+	static constexpr auto addresses = per_engine(0x80);
 };
 
 // The interrupts that the engine does not raise
 //
 // PTL: regs/xe_engine_regs.h, RING_IMR
-struct RCS_IMR : Register<RCS_IMR> {
+struct RING_IMR : Register<RING_IMR> {
 	static constexpr Gens gens = PTL;
-	static constexpr auto addresses = at(0x20A8);
+	static constexpr auto addresses = per_engine(0xA8);
 };
 
 // The interrupts that the engine does not report in its status page
 //
 // PTL: regs/xe_engine_regs.h, RING_HWSTAM
-struct RCS_HWSTAM : Register<RCS_HWSTAM> {
+struct RING_HWSTAM : Register<RING_HWSTAM> {
 	static constexpr Gens gens = PTL;
-	static constexpr auto addresses = at(0x2098);
+	static constexpr auto addresses = per_engine(0x98);
 
 	struct Masked : Field<uint32_t, bits(31, 0)> {};
 
@@ -686,10 +700,10 @@ struct RCS_HWSTAM : Register<RCS_HWSTAM> {
 // The MOCS entries of the commands that do not name one
 //
 // PTL: regs/xe_engine_regs.h, RING_CMD_CCTL
-struct RCS_CMD_CCTL : Register<RCS_CMD_CCTL> {
+struct RING_CMD_CCTL : Register<RING_CMD_CCTL> {
 	static constexpr Gens gens = PTL;
 	static constexpr bool masked = true;
-	static constexpr auto addresses = at(0x20C4);
+	static constexpr auto addresses = per_engine(0xC4);
 
 	struct WriteMocs : Field<uint8_t, bits(13, 8)> {};
 	struct ReadMocs : Field<uint8_t, bits(6, 1)> {};
@@ -698,10 +712,10 @@ struct RCS_CMD_CCTL : Register<RCS_CMD_CCTL> {
 };
 
 // PTL: regs/xe_engine_regs.h, CSFE_CHICKEN1
-struct RCS_CSFE_CHICKEN1 : Register<RCS_CSFE_CHICKEN1> {
+struct RING_CSFE_CHICKEN1 : Register<RING_CSFE_CHICKEN1> {
 	static constexpr Gens gens = PTL;
 	static constexpr bool masked = true;
-	static constexpr auto addresses = at(0x20D4);
+	static constexpr auto addresses = per_engine(0xD4);
 
 	struct PriorityMemoryRead : Field<bool, bit(7)> {};
 
@@ -709,10 +723,10 @@ struct RCS_CSFE_CHICKEN1 : Register<RCS_CSFE_CHICKEN1> {
 };
 
 // PTL: regs/xe_engine_regs.h, GFX_MODE
-struct RCS_GFX_MODE : Register<RCS_GFX_MODE> {
+struct RING_GFX_MODE : Register<RING_GFX_MODE> {
 	static constexpr Gens gens = PTL;
 	static constexpr bool masked = true;
-	static constexpr auto addresses = at(0x229C);
+	static constexpr auto addresses = per_engine(0x29C);
 
 	// Contexts are submitted as lists rather than through ring registers.
 	struct DisableLegacyMode : Field<bool, bit(3)> {};
@@ -755,150 +769,150 @@ struct RCS_CS_CHICKEN1 : Register<RCS_CS_CHICKEN1> {
 // The ring from which the engine reads commands: its end and its start, both as offsets
 //
 // PTL: regs/xe_engine_regs.h, RING_TAIL
-struct RCS_TAIL : Register<RCS_TAIL> {
+struct RING_TAIL : Register<RING_TAIL> {
 	static constexpr Gens gens = PTL;
 	static constexpr Access access = Access::RO;
-	static constexpr auto addresses = at(0x2030);
+	static constexpr auto addresses = per_engine(0x30);
 };
 
 // PTL: regs/xe_engine_regs.h, RING_HEAD
-struct RCS_HEAD : Register<RCS_HEAD> {
+struct RING_HEAD : Register<RING_HEAD> {
 	static constexpr Gens gens = PTL;
 	static constexpr Access access = Access::RO;
-	static constexpr auto addresses = at(0x2034);
+	static constexpr auto addresses = per_engine(0x34);
 };
 
 // ... its address, and its size
 //
 // PTL: regs/xe_engine_regs.h, RING_START
-struct RCS_START : Register<RCS_START> {
+struct RING_START : Register<RING_START> {
 	static constexpr Gens gens = PTL;
 	static constexpr Access access = Access::RO;
-	static constexpr auto addresses = at(0x2038);
+	static constexpr auto addresses = per_engine(0x38);
 };
 
 // PTL: regs/xe_engine_regs.h, RING_CTL
-struct RCS_CTL : Register<RCS_CTL> {
+struct RING_CTL : Register<RING_CTL> {
 	static constexpr Gens gens = PTL;
 	static constexpr Access access = Access::RO;
-	static constexpr auto addresses = at(0x203C);
+	static constexpr auto addresses = per_engine(0x3C);
 };
 
 // The command that the engine executes, and its address
 //
 // PTL: regs/xe_engine_regs.h, RING_IPEHR
-struct RCS_IPEHR : Register<RCS_IPEHR> {
+struct RING_IPEHR : Register<RING_IPEHR> {
 	static constexpr Gens gens = PTL;
 	static constexpr Access access = Access::RO;
-	static constexpr auto addresses = at(0x2068);
+	static constexpr auto addresses = per_engine(0x68);
 };
 
 // PTL: regs/xe_engine_regs.h, RING_ACTHD
-struct RCS_ACTHD : Register<RCS_ACTHD> {
+struct RING_ACTHD : Register<RING_ACTHD> {
 	static constexpr Gens gens = PTL;
 	static constexpr Access access = Access::RO;
-	static constexpr auto addresses = at(0x2074);
+	static constexpr auto addresses = per_engine(0x74);
 };
 
 // PTL: regs/xe_engine_regs.h, RING_ACTHD_UDW
-struct RCS_ACTHD_HIGH : Register<RCS_ACTHD_HIGH> {
+struct RING_ACTHD_HIGH : Register<RING_ACTHD_HIGH> {
 	static constexpr Gens gens = PTL;
 	static constexpr Access access = Access::RO;
-	static constexpr auto addresses = at(0x205C);
+	static constexpr auto addresses = per_engine(0x5C);
 };
 
 // Which units of the engine are done
 //
 // PTL: regs/xe_engine_regs.h, RING_INSTDONE
-struct RCS_INSTDONE : Register<RCS_INSTDONE> {
+struct RING_INSTDONE : Register<RING_INSTDONE> {
 	static constexpr Gens gens = PTL;
 	static constexpr Access access = Access::RO;
-	static constexpr auto addresses = at(0x206C);
+	static constexpr auto addresses = per_engine(0x6C);
 };
 
 // The errors that the engine has reported and those that it sees now
 //
 // PTL: regs/xe_engine_regs.h, RING_EIR
-struct RCS_EIR : Register<RCS_EIR> {
+struct RING_EIR : Register<RING_EIR> {
 	static constexpr Gens gens = PTL;
 	static constexpr Access access = Access::RO;
-	static constexpr auto addresses = at(0x20B0);
+	static constexpr auto addresses = per_engine(0xB0);
 };
 
 // PTL: regs/xe_engine_regs.h, RING_ESR
-struct RCS_ESR : Register<RCS_ESR> {
+struct RING_ESR : Register<RING_ESR> {
 	static constexpr Gens gens = PTL;
 	static constexpr Access access = Access::RO;
-	static constexpr auto addresses = at(0x20B8);
+	static constexpr auto addresses = per_engine(0xB8);
 };
 
 // The context that the engine executes
 //
 // PTL: regs/xe_engine_regs.h, RING_CURRENT_LRCA
-struct RCS_CURRENT_LRCA : Register<RCS_CURRENT_LRCA> {
+struct RING_CURRENT_LRCA : Register<RING_CURRENT_LRCA> {
 	static constexpr Gens gens = PTL;
 	static constexpr Access access = Access::RO;
-	static constexpr auto addresses = at(0x2240);
+	static constexpr auto addresses = per_engine(0x240);
 };
 
 // The clock of the engine, and for how long it has executed the current context, both in ticks of
 // the GT's timestamps
 //
 // PTL: regs/xe_engine_regs.h, RING_TIMESTAMP
-struct RCS_TIMESTAMP : Register<RCS_TIMESTAMP> {
+struct RING_TIMESTAMP : Register<RING_TIMESTAMP> {
 	static constexpr Gens gens = PTL;
 	static constexpr Access access = Access::RO;
-	static constexpr auto addresses = at(0x2358);
+	static constexpr auto addresses = per_engine(0x358);
 };
 
 // PTL: regs/xe_engine_regs.h, RING_TIMESTAMP_UDW
-struct RCS_TIMESTAMP_HIGH : Register<RCS_TIMESTAMP_HIGH> {
+struct RING_TIMESTAMP_HIGH : Register<RING_TIMESTAMP_HIGH> {
 	static constexpr Gens gens = PTL;
 	static constexpr Access access = Access::RO;
-	static constexpr auto addresses = at(0x235C);
+	static constexpr auto addresses = per_engine(0x35C);
 };
 
 // PTL: regs/xe_engine_regs.h, RING_CTX_TIMESTAMP
-struct RCS_CTX_TIMESTAMP : Register<RCS_CTX_TIMESTAMP> {
+struct RING_CTX_TIMESTAMP : Register<RING_CTX_TIMESTAMP> {
 	static constexpr Gens gens = PTL;
 	static constexpr Access access = Access::RO;
-	static constexpr auto addresses = at(0x23A8);
+	static constexpr auto addresses = per_engine(0x3A8);
 };
 
 // PTL: regs/xe_engine_regs.h, RING_CTX_TIMESTAMP_UDW
-struct RCS_CTX_TIMESTAMP_HIGH : Register<RCS_CTX_TIMESTAMP_HIGH> {
+struct RING_CTX_TIMESTAMP_HIGH : Register<RING_CTX_TIMESTAMP_HIGH> {
 	static constexpr Gens gens = PTL;
 	static constexpr Access access = Access::RO;
-	static constexpr auto addresses = at(0x23AC);
+	static constexpr auto addresses = per_engine(0x3AC);
 };
 
 static_assert(check<
-              RCS_PSMI_CTL,
-              RCS_PWRCTX_MAXCNT,
-              RCS_IDLEDLY,
+              RING_PSMI_CTL,
+              RING_PWRCTX_MAXCNT,
+              RING_IDLEDLY,
               RCS_FORCE_TO_NONPRIV,
-              RCS_HWS_PGA,
-              RCS_IMR,
-              RCS_HWSTAM,
-              RCS_CMD_CCTL,
-              RCS_CSFE_CHICKEN1,
-              RCS_GFX_MODE,
+              RING_HWS_PGA,
+              RING_IMR,
+              RING_HWSTAM,
+              RING_CMD_CCTL,
+              RING_CSFE_CHICKEN1,
+              RING_GFX_MODE,
               RCU_MODE,
               RCS_CS_CHICKEN1,
-              RCS_TAIL,
-              RCS_HEAD,
-              RCS_START,
-              RCS_CTL,
-              RCS_IPEHR,
-              RCS_ACTHD,
-              RCS_ACTHD_HIGH,
-              RCS_INSTDONE,
-              RCS_EIR,
-              RCS_ESR,
-              RCS_CURRENT_LRCA,
-              RCS_TIMESTAMP,
-              RCS_TIMESTAMP_HIGH,
-              RCS_CTX_TIMESTAMP,
-              RCS_CTX_TIMESTAMP_HIGH>());
+              RING_TAIL,
+              RING_HEAD,
+              RING_START,
+              RING_CTL,
+              RING_IPEHR,
+              RING_ACTHD,
+              RING_ACTHD_HIGH,
+              RING_INSTDONE,
+              RING_EIR,
+              RING_ESR,
+              RING_CURRENT_LRCA,
+              RING_TIMESTAMP,
+              RING_TIMESTAMP_HIGH,
+              RING_CTX_TIMESTAMP,
+              RING_CTX_TIMESTAMP_HIGH>());
 
 } // namespace regs::gt

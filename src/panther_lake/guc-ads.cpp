@@ -141,9 +141,9 @@ void write_ads(GpuImpl<G> *gpu, const FirmwareInfo &firmware, const LilGucBuffer
 	for (size_t i = 0; i < num_registers; i++)
 		save(registers[i]);
 	for (auto address :
-	     {regs::gt::RCS_HWS_PGA::addresses[0],
-	      regs::gt::RCS_IMR::addresses[0],
-	      regs::gt::RCS_IDLEDLY::addresses[0]})
+	     {regs::gt::RING_HWS_PGA::addresses[0],
+	      regs::gt::RING_IMR::addresses[0],
+	      regs::gt::RING_IDLEDLY::addresses[0]})
 		save({.address = address, .masked = false});
 	header.saved_registers[render_class][0] = {
 	    .address = static_cast<uint32_t>(buffer.address + saved_registers_offset),

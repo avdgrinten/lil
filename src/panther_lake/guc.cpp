@@ -13,6 +13,7 @@
 
 using namespace ptl::guc;
 using namespace regs::guc;
+using regs::Engine;
 using regs::get;
 using regs::GucDmaEnd;
 using regs::GucMessage;
@@ -227,24 +228,24 @@ void log_engine(GpuImpl<G> *gpu) {
 	lil_log(
 	    ERROR,
 	    "gt: render engine: context %#x, ring %#x (control %#x) from %#x to %#x, status page %#x\n",
-	    ptl::gt::read<RCS_CURRENT_LRCA>(gpu).raw(),
-	    ptl::gt::read<RCS_START>(gpu).raw(),
-	    ptl::gt::read<RCS_CTL>(gpu).raw(),
-	    ptl::gt::read<RCS_HEAD>(gpu).raw(),
-	    ptl::gt::read<RCS_TAIL>(gpu).raw(),
-	    ptl::gt::read<RCS_HWS_PGA>(gpu).raw()
+	    ptl::gt::read<RING_CURRENT_LRCA>(gpu, Engine::Render).raw(),
+	    ptl::gt::read<RING_START>(gpu, Engine::Render).raw(),
+	    ptl::gt::read<RING_CTL>(gpu, Engine::Render).raw(),
+	    ptl::gt::read<RING_HEAD>(gpu, Engine::Render).raw(),
+	    ptl::gt::read<RING_TAIL>(gpu, Engine::Render).raw(),
+	    ptl::gt::read<RING_HWS_PGA>(gpu, Engine::Render).raw()
 	);
 	lil_log(
 	    ERROR,
 	    "gt: render engine: command %#x at %#x%08x, units done %#x, errors %#x and %#x, masked "
 	    "interrupts %#x\n",
-	    ptl::gt::read<RCS_IPEHR>(gpu).raw(),
-	    ptl::gt::read<RCS_ACTHD_HIGH>(gpu).raw(),
-	    ptl::gt::read<RCS_ACTHD>(gpu).raw(),
-	    ptl::gt::read<RCS_INSTDONE>(gpu).raw(),
-	    ptl::gt::read<RCS_EIR>(gpu).raw(),
-	    ptl::gt::read<RCS_ESR>(gpu).raw(),
-	    ptl::gt::read<RCS_IMR>(gpu).raw()
+	    ptl::gt::read<RING_IPEHR>(gpu, Engine::Render).raw(),
+	    ptl::gt::read<RING_ACTHD_HIGH>(gpu, Engine::Render).raw(),
+	    ptl::gt::read<RING_ACTHD>(gpu, Engine::Render).raw(),
+	    ptl::gt::read<RING_INSTDONE>(gpu, Engine::Render).raw(),
+	    ptl::gt::read<RING_EIR>(gpu, Engine::Render).raw(),
+	    ptl::gt::read<RING_ESR>(gpu, Engine::Render).raw(),
+	    ptl::gt::read<RING_IMR>(gpu, Engine::Render).raw()
 	);
 }
 
@@ -637,9 +638,10 @@ load_twice(GpuImpl<G> *gpu, const FirmwareInfo &firmware, const LilGucBuffers &b
 	regs::write<GUC_TLB_INV_DESC0>(mmio, GUC_TLB_INV_DESC0::Valid{true});
 
 	// Linux: xe_hw_engine.c, xe_hw_engine_enable_ring()
-	regs::write<regs::gt::RCS_HWS_PGA>(
+	regs::write<regs::gt::RING_HWS_PGA>(
 	    mmio,
-	    regs::Value<regs::gt::RCS_HWS_PGA, G>{buffers.engine_status[LIL_ENGINE_RENDER].address}
+	    Engine::Render,
+	    regs::Value<regs::gt::RING_HWS_PGA, G>{buffers.engine_status[LIL_ENGINE_RENDER].address}
 	);
 
 	// The first load only serves to read the hwconfig table. Linux: xe_guc.c,

@@ -7,6 +7,7 @@
 
 using namespace regs::gt;
 using regs::DssFuse;
+using regs::Engine;
 using regs::ForceWakeDomain;
 using regs::get;
 using regs::GtType;
@@ -148,12 +149,12 @@ uint32_t read_timestamp_khz(GpuImpl<G> *gpu) {
 
 // Reads a counter that has two registers. Linux: xe_query.c, hwe_read_timestamp()
 template <typename Low, typename High, Generation G>
-uint64_t read_counter(GpuImpl<G> *gpu) {
-	auto high = ptl::gt::read<High>(gpu).raw();
+uint64_t read_counter(GpuImpl<G> *gpu, Engine engine) {
+	auto high = ptl::gt::read<High>(gpu, engine).raw();
 	while (true) {
-		auto low = ptl::gt::read<Low>(gpu).raw();
+		auto low = ptl::gt::read<Low>(gpu, engine).raw();
 		// The lower register may have overflowed in between.
-		auto high_after = ptl::gt::read<High>(gpu).raw();
+		auto high_after = ptl::gt::read<High>(gpu, engine).raw();
 		if (high == high_after)
 			return uint64_t{high} << 32 | low;
 		high = high_after;
@@ -337,8 +338,9 @@ bool engine_clocks(GpuImpl<G> *gpu, LilEngineClocks &clocks) {
 	ForceWake<G> wake{gpu};
 	if (!wake.awake())
 		return false;
-	clocks.timestamp = read_counter<RCS_TIMESTAMP, RCS_TIMESTAMP_HIGH>(gpu);
-	clocks.context_runtime = read_counter<RCS_CTX_TIMESTAMP, RCS_CTX_TIMESTAMP_HIGH>(gpu);
+	clocks.timestamp = read_counter<RING_TIMESTAMP, RING_TIMESTAMP_HIGH>(gpu, Engine::Render);
+	clocks.context_runtime =
+	    read_counter<RING_CTX_TIMESTAMP, RING_CTX_TIMESTAMP_HIGH>(gpu, Engine::Render);
 	return true;
 }
 
