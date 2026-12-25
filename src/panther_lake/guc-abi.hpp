@@ -80,6 +80,7 @@ inline constexpr uint32_t log_disabled = 1u << 6;
 inline constexpr size_t max_engine_classes = 16;
 inline constexpr size_t max_engine_instances = 32;
 inline constexpr size_t render_class = 0;
+inline constexpr size_t copy_class = 3;
 
 // Linux: abi/guc_capture_abi.h, struct guc_mmio_reg
 struct SavedRegister {

@@ -17,21 +17,49 @@ constexpr size_t page_size = 4096;
 
 constexpr size_t page_align(size_t size) { return (size + page_size - 1) & ~(page_size - 1); }
 
-// The registers of a context, at the start of its image, and the image of the render engine without
-// the page of its status. Linux: xe_lrc.c, xe_lrc_reg_size() and xe_gt_lrc_hang_replay_size()
+// The registers of a context, at the start of its image. Linux: xe_lrc.c, xe_lrc_reg_size()
 constexpr size_t context_registers_size = 96 * 4;
-constexpr size_t render_context_size = 3 * page_size;
 constexpr size_t context_status_size = page_size;
+
+struct EngineInfo {
+	size_t guc_class;
+	// The number of the engine in its class, in hardware and among those that lil sets up.
+	size_t instance;
+	size_t logical_instance;
+	// The size of the image of a context, without the page of its status.
+	size_t state_size;
+};
+
+// By regs::Engine. Linux: xe_lrc.c, xe_gt_lrc_hang_replay_size()
+constexpr std::array<EngineInfo, LIL_NUM_ENGINES> engine_infos = {{
+    {.guc_class = render_class, .instance = 0, .logical_instance = 0, .state_size = 3 * page_size},
+    {.guc_class = copy_class, .instance = 0, .logical_instance = 0, .state_size = 1 * page_size},
+    {.guc_class = copy_class, .instance = 8, .logical_instance = 1, .state_size = 1 * page_size},
+}};
+
+constexpr const EngineInfo &info_of(regs::Engine engine) {
+	return engine_infos[std::to_underlying(engine)];
+}
+
+// Of the default contexts. All engines of a class have the same one.
+constexpr size_t context_images_size = [] {
+	size_t size = 0;
+	for (const auto &info : engine_infos) {
+		if (!info.logical_instance)
+			size += context_status_size + info.state_size;
+	}
+	return size;
+}();
 
 // What apply_settings() programs, and the registers that write_ads() adds.
 constexpr size_t max_saved_registers = ptl::gt::max_engine_registers + 3;
 
 // The parts of the ADS, all of which the header points to. Linux: xe_guc_ads.c
 constexpr size_t saved_registers_offset = sizeof(Ads);
-constexpr size_t default_image_offset =
-    page_align(saved_registers_offset + max_saved_registers * sizeof(SavedRegister));
-constexpr size_t workarounds_offset =
-    default_image_offset + context_status_size + render_context_size;
+constexpr size_t default_images_offset = page_align(
+    saved_registers_offset + LIL_NUM_ENGINES * max_saved_registers * sizeof(SavedRegister)
+);
+constexpr size_t workarounds_offset = default_images_offset + context_images_size;
 constexpr size_t max_workarounds_dw = page_size / 4;
 constexpr size_t capture_offset = workarounds_offset + page_size;
 constexpr size_t private_data_offset = capture_offset + page_size;
@@ -105,9 +133,20 @@ size_t ads_size(const FirmwareInfo &firmware) {
 	return private_data_offset + page_align(firmware.private_data_size);
 }
 
-size_t context_size() { return context_status_size + render_context_size; }
+size_t context_size(regs::Engine engine) {
+	return context_status_size + info_of(engine).state_size;
+}
 
-size_t default_context_offset() { return default_image_offset; }
+size_t default_context_offset(regs::Engine engine) {
+	size_t offset = default_images_offset;
+	for (const auto &info : engine_infos) {
+		if (info.guc_class == info_of(engine).guc_class)
+			break;
+		if (!info.logical_instance)
+			offset += context_status_size + info.state_size;
+	}
+	return offset;
+}
 
 template <Generation G>
     requires GenIn<G, regs::PTL>
@@ -126,35 +165,41 @@ void write_ads(GpuImpl<G> *gpu, const FirmwareInfo &firmware, const LilGucBuffer
 	auto bytes = static_cast<uint8_t *>(buffer.data);
 
 	// lil leaves the other engines out, which are not used.
-	ads->system_info.enabled_engines[render_class] = 1;
-	ads->system_info.instances[render_class][0] = 0;
+	for (auto engine : regs::all<regs::Engine, G>) {
+		const auto index = std::to_underlying(engine);
+		const auto &info = info_of(engine);
+		ads->system_info.enabled_engines[info.guc_class] |= 1u << info.instance;
+		ads->system_info.instances[info.guc_class][info.logical_instance] = info.instance;
 
-	// Linux: xe_guc_ads.c, guc_mmio_regset_write()
-	auto saved = reinterpret_cast<SavedRegister *>(bytes + saved_registers_offset);
-	uint16_t num_saved = 0;
-	auto save = [&](const gt::EngineRegister &reg) {
-		lil_assert(num_saved < max_saved_registers);
-		saved[num_saved++] = saved_register(gpu->gt, reg);
-	};
-	std::array<gt::EngineRegister, gt::max_engine_registers> registers;
-	auto num_registers = gt::engine_registers(gpu, regs::Engine::Render, registers);
-	for (size_t i = 0; i < num_registers; i++)
-		save(registers[i]);
-	for (auto address :
-	     {regs::gt::RING_HWS_PGA::addresses[0],
-	      regs::gt::RING_IMR::addresses[0],
-	      regs::gt::RING_IDLEDLY::addresses[0]})
-		save({.address = address, .masked = false});
-	header.saved_registers[render_class][0] = {
-	    .address = static_cast<uint32_t>(buffer.address + saved_registers_offset),
-	    .count = num_saved,
-	    .reserved = 0,
-	};
+		// Linux: xe_guc_ads.c, guc_mmio_regset_write()
+		const size_t saved_offset =
+		    saved_registers_offset + index * max_saved_registers * sizeof(SavedRegister);
+		auto saved = reinterpret_cast<SavedRegister *>(bytes + saved_offset);
+		uint16_t num_saved = 0;
+		auto save = [&](const gt::EngineRegister &reg) {
+			lil_assert(num_saved < max_saved_registers);
+			saved[num_saved++] = saved_register(gpu->gt, reg);
+		};
+		std::array<gt::EngineRegister, gt::max_engine_registers> registers;
+		auto num_registers = gt::engine_registers(gpu, engine, registers);
+		for (size_t i = 0; i < num_registers; i++)
+			save(registers[i]);
+		for (auto address :
+		     {regs::gt::RING_HWS_PGA::addresses[index],
+		      regs::gt::RING_IMR::addresses[index],
+		      regs::gt::RING_IDLEDLY::addresses[index]})
+			save({.address = address, .masked = false});
+		header.saved_registers[info.guc_class][info.instance] = {
+		    .address = static_cast<uint32_t>(buffer.address + saved_offset),
+		    .count = num_saved,
+		    .reserved = 0,
+		};
 
-	// The image itself is only known once the engine has saved one. Linux: xe_guc_ads.c,
-	// guc_golden_lrc_init()
-	header.default_contexts[render_class] = buffer.address + default_image_offset;
-	header.engine_state_sizes[render_class] = render_context_size - context_registers_size;
+		// The image itself is only known once the engine has saved one. Linux: xe_guc_ads.c,
+		// guc_golden_lrc_init()
+		header.default_contexts[info.guc_class] = buffer.address + default_context_offset(engine);
+		header.engine_state_sizes[info.guc_class] = info.state_size - context_registers_size;
+	}
 
 	// The GuC does not capture any registers: all lists are the same empty one. Linux:
 	// xe_guc_ads.c, guc_capture_prep_lists()

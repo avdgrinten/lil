@@ -638,11 +638,12 @@ load_twice(GpuImpl<G> *gpu, const FirmwareInfo &firmware, const LilGucBuffers &b
 	regs::write<GUC_TLB_INV_DESC0>(mmio, GUC_TLB_INV_DESC0::Valid{true});
 
 	// Linux: xe_hw_engine.c, xe_hw_engine_enable_ring()
-	regs::write<regs::gt::RING_HWS_PGA>(
-	    mmio,
-	    Engine::Render,
-	    regs::Value<regs::gt::RING_HWS_PGA, G>{buffers.engine_status[LIL_ENGINE_RENDER].address}
-	);
+	for (auto engine : regs::all<Engine, G>) {
+		const auto &status = buffers.engine_status[std::to_underlying(engine)];
+		regs::write<regs::gt::RING_HWS_PGA>(
+		    mmio, engine, regs::Value<regs::gt::RING_HWS_PGA, G>{status.address}
+		);
+	}
 
 	// The first load only serves to read the hwconfig table. Linux: xe_guc.c,
 	// xe_guc_min_load_for_hwconfig()
@@ -737,10 +738,13 @@ LilError buffer_sizes(const void *firmware, size_t size, LilGucBuffers *buffers)
 	buffers->hwconfig.size = max_hwconfig_size;
 	buffers->requests.size = LIL_GUC_RING_OFFSET + request_ring_size;
 	buffers->responses.size = LIL_GUC_RING_OFFSET + response_ring_size;
-	buffers->engine_status[LIL_ENGINE_RENDER].size = engine_status_size;
 	buffers->fault_queues.size = fault_queues_size;
-	buffers->context_size[LIL_ENGINE_RENDER] = context_size();
-	buffers->default_context_offset[LIL_ENGINE_RENDER] = default_context_offset();
+	for (size_t i = 0; i < LIL_NUM_ENGINES; i++) {
+		auto engine = static_cast<Engine>(i);
+		buffers->engine_status[i].size = engine_status_size;
+		buffers->context_size[i] = context_size(engine);
+		buffers->default_context_offset[i] = default_context_offset(engine);
+	}
 	buffers->submission_major = info->submission_version.major;
 	buffers->submission_minor = info->submission_version.minor;
 	buffers->submission_patch = info->submission_version.patch;
@@ -760,6 +764,8 @@ LilError load(GpuImpl<G> *gpu, const LilGucBuffers &buffers, size_t *hwconfig_si
 	      &buffers.requests,
 	      &buffers.responses,
 	      &buffers.engine_status[LIL_ENGINE_RENDER],
+	      &buffers.engine_status[LIL_ENGINE_COPY0],
+	      &buffers.engine_status[LIL_ENGINE_COPY8],
 	      &buffers.fault_queues}) {
 		if (!buffer->data) {
 			lil_log(ERROR, "gt: a buffer of the GuC is missing\n");

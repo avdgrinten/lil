@@ -243,8 +243,14 @@ typedef enum LilInterruptEnableMask {
 	VSYNC_C
 } LilInterruptEnableMask;
 
-// The engines of the GT that lil sets up.
-typedef enum LilEngine { LIL_ENGINE_RENDER, LIL_NUM_ENGINES } LilEngine;
+// The engines of the GT that lil sets up: the render engine and the copy engines BCS0 and BCS8. The
+// GuC knows the latter as the first and the second copy engine.
+typedef enum LilEngine {
+	LIL_ENGINE_RENDER,
+	LIL_ENGINE_COPY0,
+	LIL_ENGINE_COPY8,
+	LIL_NUM_ENGINES
+} LilEngine;
 
 #define LIL_GUC_RING_OFFSET 4096
 
@@ -281,7 +287,7 @@ typedef struct LilGucBuffers {
 	// Set by guc_buffer_sizes(), for each LilEngine: the size of the image of a context, which
 	// starts with a status page of its own, and the offset in ads of the image from which the GuC
 	// restores contexts after a reset of the engine. The engine has to save that image first, so
-	// guc_load() leaves it empty.
+	// guc_load() leaves it empty. The copy engines share one.
 	size_t context_size[LIL_NUM_ENGINES];
 	size_t default_context_offset[LIL_NUM_ENGINES];
 	// Set by guc_buffer_sizes(): the version of the firmware's interface for submitting jobs,

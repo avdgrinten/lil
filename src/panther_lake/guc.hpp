@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "regs/gt.hpp"
 #include "src/base.hpp"
 
 // The GuC, the microcontroller that schedules the engines of the GT and controls its frequency. lil
@@ -40,16 +41,16 @@ std::optional<FirmwareInfo> parse_firmware(const void *data, size_t size);
 // not fit into its parameters.
 size_t ads_size(const FirmwareInfo &firmware);
 
-// The size of the image of a context of the render engine, and its offset in the ADS.
-size_t context_size();
-size_t default_context_offset();
+// The size of the image of a context of the engine, and the offset of the default one in the ADS.
+size_t context_size(regs::Engine engine);
+size_t default_context_offset(regs::Engine engine);
 
 // Fills the ADS for a firmware that schedules nothing, which suffices to read the hwconfig table.
 template <Generation G>
     requires GenIn<G, regs::PTL>
 void write_minimal_ads(GpuImpl<G> *gpu, const FirmwareInfo &firmware, const LilGucBuffer &ads);
 
-// Fills the ADS for a firmware that schedules the render engine.
+// Fills the ADS for a firmware that schedules the engines.
 template <Generation G>
     requires GenIn<G, regs::PTL>
 void write_ads(GpuImpl<G> *gpu, const FirmwareInfo &firmware, const LilGucBuffers &buffers);
