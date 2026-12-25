@@ -284,6 +284,11 @@ typedef struct LilGucBuffers {
 	// guc_load() leaves it empty.
 	size_t context_size[LIL_NUM_ENGINES];
 	size_t default_context_offset[LIL_NUM_ENGINES];
+	// Set by guc_buffer_sizes(): the version of the firmware's interface for submitting jobs,
+	// which is not that of the firmware itself.
+	uint8_t submission_major;
+	uint8_t submission_minor;
+	uint8_t submission_patch;
 } LilGucBuffers;
 
 #define LIL_MAX_CONTEXT_REGISTERS 8

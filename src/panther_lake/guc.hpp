@@ -19,11 +19,15 @@ struct FirmwareInfo {
 	// Memory in the ADS that only the firmware uses.
 	size_t private_data_size = 0;
 
-	struct {
+	struct Version {
 		uint8_t major = 0;
 		uint8_t minor = 0;
 		uint8_t patch = 0;
-	} version;
+	};
+
+	Version version;
+	// That of the interface for submitting jobs.
+	Version submission_version;
 
 	// What the GuC's DMA engine copies: the header and the code.
 	size_t upload_size() const;

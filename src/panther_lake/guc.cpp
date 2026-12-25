@@ -664,6 +664,14 @@ load_twice(GpuImpl<G> *gpu, const FirmwareInfo &firmware, const LilGucBuffers &b
 	return hwconfig_size;
 }
 
+FirmwareInfo::Version to_version(uint32_t raw) {
+	return {
+	    .major = static_cast<uint8_t>(raw >> 16),
+	    .minor = static_cast<uint8_t>(raw >> 8),
+	    .patch = static_cast<uint8_t>(raw),
+	};
+}
+
 } // namespace
 
 namespace ptl::guc {
@@ -695,11 +703,8 @@ std::optional<FirmwareInfo> parse_firmware(const void *data, size_t size) {
 	    .code_size = (header.size_dw - header.header_size_dw) * dw,
 	    .signature_size = signature_size,
 	    .private_data_size = header.private_data_size,
-	    .version = {
-	        .major = static_cast<uint8_t>(header.release_version >> 16),
-	        .minor = static_cast<uint8_t>(header.release_version >> 8),
-	        .patch = static_cast<uint8_t>(header.release_version),
-	    },
+	    .version = to_version(header.release_version),
+	    .submission_version = to_version(header.submission_version),
 	};
 	const auto &version = info.version;
 	lil_log(
@@ -734,6 +739,9 @@ LilError buffer_sizes(const void *firmware, size_t size, LilGucBuffers *buffers)
 	buffers->fault_queues.size = fault_queues_size;
 	buffers->context_size[LIL_ENGINE_RENDER] = context_size();
 	buffers->default_context_offset[LIL_ENGINE_RENDER] = default_context_offset();
+	buffers->submission_major = info->submission_version.major;
+	buffers->submission_minor = info->submission_version.minor;
+	buffers->submission_patch = info->submission_version.patch;
 	return LIL_SUCCESS;
 }
 
