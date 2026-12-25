@@ -135,9 +135,9 @@ constexpr Setting nonpriv_setting(const char *name, uint8_t slot) {
 
 // The settings of the render engine, which a reset of the engine loses as well. The workarounds of
 // registers that belong to a context are not among them. Linux: xe_tuning.c, engine_tunings,
-// xe_wa.c, engine_was, and xe_reg_whitelist.c, register_whitelist
+// xe_wa.c, engine_was, xe_hw_engine.c, engine_sr, and xe_reg_whitelist.c, register_whitelist
 template <Generation G, typename F>
-void for_each_render_tuning(const ptl::gt::State &gt, F visit) {
+void for_each_render_setting(const ptl::gt::State &gt, F visit) {
 	auto version = gt.graphics.number();
 
 	visit(setting<RT_CTRL, G>("any-hit shaders", RT_CTRL::DisableNullQuery{true}));
@@ -162,6 +162,21 @@ void for_each_render_tuning(const ptl::gt::State &gt, F visit) {
 		        "Wa_16023105232", RCS_PSMI_CTL::DisableSemaphoreIdleMessage{true}
 		    )
 		);
+
+	constexpr uint8_t uncached = ptl::gt::mocs_uncached;
+	visit(
+	    setting<RCS_CMD_CCTL, G>(
+	        "default MOCS", RCS_CMD_CCTL::WriteMocs{uncached}, RCS_CMD_CCTL::ReadMocs{uncached}
+	    )
+	);
+	visit(setting<RCS_HWSTAM, G>("status page", RCS_HWSTAM::Masked{~uint32_t{0}}));
+	visit(setting<RCS_GFX_MODE, G>("engine mode", RCS_GFX_MODE::DisableLegacyMode{true}));
+	visit(
+	    setting<RCS_CSFE_CHICKEN1, G>(
+	        "priority memory reads", RCS_CSFE_CHICKEN1::PriorityMemoryRead{true}
+	    )
+	);
+	visit(setting<RCU_MODE, G>("compute engines", RCU_MODE::ComputeEngines{true}));
 
 	visit(nonpriv_setting<FF_MODE, G>("Wa_14024997852", 0));
 	visit(nonpriv_setting<VFLSKPD, G>("Wa_14024997852", 1));
@@ -206,6 +221,13 @@ void for_each_setting(const ptl::gt::State &gt, F visit) {
 	ats.readable = regs::detail::mask_of<PAT_ATS, G>(PAT_INDEX::CoherencyMode{});
 	visit(ats);
 
+	// The GT does not sleep until the GuC manages RC6. Linux: xe_gt_idle.c, xe_gt_idle_disable_c6()
+	visit(full_setting("RC6", 0, regs::Value<RC_CONTROL, G>{}));
+	auto rc_state = full_setting("RC6", 0, regs::Value<RC_STATE, G>{});
+	// Linux does not say what it reads as.
+	rc_state.readable = 0;
+	visit(rc_state);
+
 	// Linux: xe_gt.c, xe_gt_enable_comp_1wcoh()
 	if (gt.compression) {
 		constexpr const char *name = "coherent compression";
@@ -231,7 +253,7 @@ void for_each_setting(const ptl::gt::State &gt, F visit) {
 		));
 	}
 
-	for_each_render_tuning<G>(gt, visit);
+	for_each_render_setting<G>(gt, visit);
 }
 
 } // namespace

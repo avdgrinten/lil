@@ -73,6 +73,10 @@ inline constexpr std::array<MocsEntry, 5> mocs_table = {{
     {1, 0, 0},
 }};
 
+// The entry for accesses that bypass the caches. Linux: drivers/gpu/drm/xe/xe_mocs.c,
+// get_mocs_settings(), uc_index
+inline constexpr uint8_t mocs_uncached = 3;
+
 // The entry that also fills the rest of the table. Linux: drivers/gpu/drm/xe/xe_mocs.c,
 // get_mocs_settings(), unused_entries_index
 inline constexpr size_t mocs_unused_entry = 4;

@@ -169,7 +169,26 @@ struct WRITE_FLUSH : Register<WRITE_FLUSH> {
 	static constexpr auto addresses = at(0x130030);
 };
 
-static_assert(check<GMD_ID, FORCEWAKE, FORCEWAKE_ACK, RPM_CONFIG0, WRITE_FLUSH>());
+// How deep the GT sleeps while it is idle and nobody keeps it awake; with all bits clear, not at
+// all
+//
+// PTL: regs/xe_gt_regs.h, RC_CONTROL
+struct RC_CONTROL : Register<RC_CONTROL> {
+	static constexpr Gens gens = PTL;
+	static constexpr auto addresses = at(0xA090);
+};
+
+// The sleep state that software requests, if RC_CONTROL leaves that to software
+//
+// PTL: regs/xe_gt_regs.h, RC_STATE
+struct RC_STATE : Register<RC_STATE> {
+	static constexpr Gens gens = PTL;
+	static constexpr auto addresses = at(0xA094);
+};
+
+static_assert(
+    check<GMD_ID, FORCEWAKE, FORCEWAKE_ACK, RPM_CONFIG0, WRITE_FLUSH, RC_CONTROL, RC_STATE>()
+);
 
 #pragma mark - Steering
 
@@ -582,6 +601,76 @@ struct RCS_FORCE_TO_NONPRIV : Register<RCS_FORCE_TO_NONPRIV> {
 	using fields = FieldList<Deny, AccessMode, Address, Range>;
 };
 
-static_assert(check<RCS_PSMI_CTL, RCS_PWRCTX_MAXCNT, RCS_IDLEDLY, RCS_FORCE_TO_NONPRIV>());
+// The interrupts that the engine does not report in its status page
+//
+// PTL: regs/xe_engine_regs.h, RING_HWSTAM
+struct RCS_HWSTAM : Register<RCS_HWSTAM> {
+	static constexpr Gens gens = PTL;
+	static constexpr auto addresses = at(0x2098);
+
+	struct Masked : Field<uint32_t, bits(31, 0)> {};
+
+	using fields = FieldList<Masked>;
+};
+
+// The MOCS entries of the commands that do not name one
+//
+// PTL: regs/xe_engine_regs.h, RING_CMD_CCTL
+struct RCS_CMD_CCTL : Register<RCS_CMD_CCTL> {
+	static constexpr Gens gens = PTL;
+	static constexpr bool masked = true;
+	static constexpr auto addresses = at(0x20C4);
+
+	struct WriteMocs : Field<uint8_t, bits(13, 8)> {};
+	struct ReadMocs : Field<uint8_t, bits(6, 1)> {};
+
+	using fields = FieldList<WriteMocs, ReadMocs>;
+};
+
+// PTL: regs/xe_engine_regs.h, CSFE_CHICKEN1
+struct RCS_CSFE_CHICKEN1 : Register<RCS_CSFE_CHICKEN1> {
+	static constexpr Gens gens = PTL;
+	static constexpr bool masked = true;
+	static constexpr auto addresses = at(0x20D4);
+
+	struct PriorityMemoryRead : Field<bool, bit(7)> {};
+
+	using fields = FieldList<PriorityMemoryRead>;
+};
+
+// PTL: regs/xe_engine_regs.h, GFX_MODE
+struct RCS_GFX_MODE : Register<RCS_GFX_MODE> {
+	static constexpr Gens gens = PTL;
+	static constexpr bool masked = true;
+	static constexpr auto addresses = at(0x229C);
+
+	// Contexts are submitted as lists rather than through ring registers.
+	struct DisableLegacyMode : Field<bool, bit(3)> {};
+
+	using fields = FieldList<DisableLegacyMode>;
+};
+
+// PTL: regs/xe_gt_regs.h, RCU_MODE
+struct RCU_MODE : Register<RCU_MODE> {
+	static constexpr Gens gens = PTL;
+	static constexpr bool masked = true;
+	static constexpr auto addresses = at(0x14800);
+
+	// Whether compute engines can use the DSS as well.
+	struct ComputeEngines : Field<bool, bit(0)> {};
+
+	using fields = FieldList<ComputeEngines>;
+};
+
+static_assert(check<
+              RCS_PSMI_CTL,
+              RCS_PWRCTX_MAXCNT,
+              RCS_IDLEDLY,
+              RCS_FORCE_TO_NONPRIV,
+              RCS_HWSTAM,
+              RCS_CMD_CCTL,
+              RCS_CSFE_CHICKEN1,
+              RCS_GFX_MODE,
+              RCU_MODE>());
 
 } // namespace regs::gt
