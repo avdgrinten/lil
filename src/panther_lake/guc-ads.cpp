@@ -28,10 +28,10 @@ constexpr size_t max_saved_registers = ptl::gt::max_engine_registers + 3;
 
 // The parts of the ADS, all of which the header points to. Linux: xe_guc_ads.c
 constexpr size_t saved_registers_offset = sizeof(Ads);
-constexpr size_t default_context_offset =
+constexpr size_t default_image_offset =
     page_align(saved_registers_offset + max_saved_registers * sizeof(SavedRegister));
 constexpr size_t workarounds_offset =
-    default_context_offset + context_status_size + render_context_size;
+    default_image_offset + context_status_size + render_context_size;
 constexpr size_t max_workarounds_dw = page_size / 4;
 constexpr size_t capture_offset = workarounds_offset + page_size;
 constexpr size_t private_data_offset = capture_offset + page_size;
@@ -105,6 +105,10 @@ size_t ads_size(const FirmwareInfo &firmware) {
 	return private_data_offset + page_align(firmware.private_data_size);
 }
 
+size_t context_size() { return context_status_size + render_context_size; }
+
+size_t default_context_offset() { return default_image_offset; }
+
 template <Generation G>
     requires GenIn<G, regs::PTL>
 void write_minimal_ads(GpuImpl<G> *gpu, const FirmwareInfo &firmware, const LilGucBuffer &ads) {
@@ -149,7 +153,7 @@ void write_ads(GpuImpl<G> *gpu, const FirmwareInfo &firmware, const LilGucBuffer
 
 	// The image itself is only known once the engine has saved one. Linux: xe_guc_ads.c,
 	// guc_golden_lrc_init()
-	header.default_contexts[render_class] = buffer.address + default_context_offset;
+	header.default_contexts[render_class] = buffer.address + default_image_offset;
 	header.engine_state_sizes[render_class] = render_context_size - context_registers_size;
 
 	// The GuC does not capture any registers: all lists are the same empty one. Linux:

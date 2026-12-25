@@ -45,6 +45,9 @@ constexpr size_t max_hwconfig_size = 16 * kib;
 constexpr size_t request_ring_size = 4 * kib;
 constexpr size_t response_ring_size = 128 * kib;
 
+// Linux: xe_hw_engine.c, hw_engine_init()
+constexpr size_t engine_status_size = 4 * kib;
+
 // The layout of the WOPCM. Linux: xe_wopcm.c
 constexpr uint32_t wopcm_size = 8 * mib;
 constexpr uint32_t wopcm_context_reserved = 36 * kib;
@@ -605,6 +608,12 @@ load_twice(GpuImpl<G> *gpu, const FirmwareInfo &firmware, const LilGucBuffers &b
 	regs::write<GUC_TLB_INV_DESC1>(mmio, GUC_TLB_INV_DESC1::Invalidate{true});
 	regs::write<GUC_TLB_INV_DESC0>(mmio, GUC_TLB_INV_DESC0::Valid{true});
 
+	// Linux: xe_hw_engine.c, xe_hw_engine_enable_ring()
+	regs::write<regs::gt::RCS_HWS_PGA>(
+	    mmio,
+	    regs::Value<regs::gt::RCS_HWS_PGA, G>{buffers.engine_status[LIL_ENGINE_RENDER].address}
+	);
+
 	// The first load only serves to read the hwconfig table. Linux: xe_guc.c,
 	// xe_guc_min_load_for_hwconfig()
 	if (!init_wopcm(gpu, firmware) || !reset(gpu))
@@ -693,7 +702,10 @@ LilError buffer_sizes(const void *firmware, size_t size, LilGucBuffers *buffers)
 	buffers->hwconfig.size = max_hwconfig_size;
 	buffers->requests.size = LIL_GUC_RING_OFFSET + request_ring_size;
 	buffers->responses.size = LIL_GUC_RING_OFFSET + response_ring_size;
+	buffers->engine_status[LIL_ENGINE_RENDER].size = engine_status_size;
 	buffers->fault_queues.size = fault_queues_size;
+	buffers->context_size[LIL_ENGINE_RENDER] = context_size();
+	buffers->default_context_offset[LIL_ENGINE_RENDER] = default_context_offset();
 	return LIL_SUCCESS;
 }
 
@@ -709,6 +721,7 @@ LilError load(GpuImpl<G> *gpu, const LilGucBuffers &buffers, size_t *hwconfig_si
 	      &buffers.hwconfig,
 	      &buffers.requests,
 	      &buffers.responses,
+	      &buffers.engine_status[LIL_ENGINE_RENDER],
 	      &buffers.fault_queues}) {
 		if (!buffer->data) {
 			lil_log(ERROR, "gt: a buffer of the GuC is missing\n");

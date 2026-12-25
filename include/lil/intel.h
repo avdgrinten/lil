@@ -243,6 +243,9 @@ typedef enum LilInterruptEnableMask {
 	VSYNC_C
 } LilInterruptEnableMask;
 
+// The engines of the GT that lil sets up.
+typedef enum LilEngine { LIL_ENGINE_RENDER, LIL_NUM_ENGINES } LilEngine;
+
 #define LIL_GUC_RING_OFFSET 4096
 
 // Memory that the GuC accesses, zeroed and mapped at address in the GTT.
@@ -268,10 +271,19 @@ typedef struct LilGucBuffers {
 	// guc_ct_buffer_desc); the ring follows at LIL_GUC_RING_OFFSET and takes the rest.
 	LilGucBuffer requests;
 	LilGucBuffer responses;
+	// The status page of each LilEngine, mapped with PAT index 2 as well.
+	LilGucBuffer engine_status[LIL_NUM_ENGINES];
 	// The queues of page faults. They are mapped with PAT index 3, not cached by the CPU, and
 	// contiguous for the GPU's DMA, starting at fault_queues_dma.
 	LilGucBuffer fault_queues;
 	uint64_t fault_queues_dma;
+
+	// Set by guc_buffer_sizes(), for each LilEngine: the size of the image of a context, which
+	// starts with a status page of its own, and the offset in ads of the image from which the GuC
+	// restores contexts after a reset of the engine. The engine has to save that image first, so
+	// guc_load() leaves it empty.
+	size_t context_size[LIL_NUM_ENGINES];
+	size_t default_context_offset[LIL_NUM_ENGINES];
 } LilGucBuffers;
 
 #define LIL_MAX_CONTEXT_REGISTERS 8

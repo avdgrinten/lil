@@ -36,6 +36,10 @@ std::optional<FirmwareInfo> parse_firmware(const void *data, size_t size);
 // not fit into its parameters.
 size_t ads_size(const FirmwareInfo &firmware);
 
+// The size of the image of a context of the render engine, and its offset in the ADS.
+size_t context_size();
+size_t default_context_offset();
+
 // Fills the ADS for a firmware that schedules nothing, which suffices to read the hwconfig table.
 template <Generation G>
     requires GenIn<G, regs::PTL>
