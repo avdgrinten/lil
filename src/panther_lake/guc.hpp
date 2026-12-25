@@ -54,4 +54,14 @@ template <Generation G>
     requires GenIn<G, regs::PTL>
 LilError load(GpuImpl<G> *gpu, const LilGucBuffers &buffers, size_t *hwconfig_size);
 
+// Implements LilGpu::guc_abandon().
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+void abandon(GpuImpl<G> *gpu);
+
+// Implements LilGpu::gt_frequencies().
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+LilGtFrequencies frequencies(GpuImpl<G> *gpu);
+
 } // namespace ptl::guc

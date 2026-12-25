@@ -41,6 +41,10 @@ constexpr size_t fault_queues_size = 3 * 64 * kib;
 // Linux allocates what the GuC asks for; the table takes about 1 KiB.
 constexpr size_t max_hwconfig_size = 16 * kib;
 
+// Linux: xe_guc_ct.c, CTB_H2G_BUFFER_SIZE and CTB_G2H_BUFFER_SIZE
+constexpr size_t request_ring_size = 4 * kib;
+constexpr size_t response_ring_size = 128 * kib;
+
 // The layout of the WOPCM. Linux: xe_wopcm.c
 constexpr uint32_t wopcm_size = 8 * mib;
 constexpr uint32_t wopcm_context_reserved = 36 * kib;
@@ -165,9 +169,9 @@ void request_frequency(GpuImpl<G> *gpu, uint16_t ratio) {
 	regs::write<RP_CONTROL>(mmio, RP_CONTROL::SoftwareRequests{Mode::Disabled});
 }
 
-// Logs everything about a GuC that does not work.
+// Logs everything about the GuC, while the GT is awake.
 template <Generation G>
-void log_state(GpuImpl<G> *gpu) {
+void log_registers(GpuImpl<G> *gpu) {
 	auto status = ptl::gt::read<GUC_STATUS>(gpu);
 	auto firmware = describe(get<GUC_STATUS::FirmwareState>(status));
 	auto bootrom = describe(get<GUC_STATUS::BootromState>(status));
@@ -211,6 +215,13 @@ void log_state(GpuImpl<G> *gpu) {
 		    scratch(i + 2),
 		    scratch(i + 3)
 		);
+}
+
+// Linux: xe_guc_pc.c, xe_guc_pc_fini_hw()
+template <Generation G>
+void give_up(GpuImpl<G> *gpu) {
+	log_registers(gpu);
+	request_frequency(gpu, get<RP_STATE_CAP::Lowest>(ptl::gt::read<RP_STATE_CAP>(gpu)));
 }
 
 // Gives the GuC its part of the WOPCM, unless the BIOS did. Linux: xe_wopcm.c,
@@ -544,6 +555,47 @@ std::optional<size_t> read_hwconfig(GpuImpl<G> *gpu, const LilGucBuffer &buffer)
 	return *size;
 }
 
+// Linux: xe_guc.c, guc_self_cfg()
+template <Generation G>
+bool configure(GpuImpl<G> *gpu, ConfigKey key, uint16_t num_dwords, uint32_t value) {
+	const uint32_t data[] = {uint32_t{std::to_underlying(key)} << 16 | num_dwords, value, 0};
+	auto known = send(gpu, Action::Configure, data);
+	if (known && *known != 1)
+		lil_log(ERROR, "gt: the GuC does not know key %#x\n", std::to_underlying(key));
+	return known && *known == 1;
+}
+
+// Lets the GuC exchange messages through the buffers. Linux: xe_guc_ct.c, __xe_guc_ct_start()
+template <Generation G>
+bool enable_messages(GpuImpl<G> *gpu, const LilGucBuffers &buffers) {
+	struct Keys {
+		ConfigKey descriptor, ring, size;
+	};
+	auto set_up = [&](const LilGucBuffer &buffer, const Keys &keys) {
+		memset(buffer.data, 0, buffer.size);
+		return configure(gpu, keys.descriptor, 2, buffer.address)
+		       && configure(gpu, keys.ring, 2, buffer.address + LIL_GUC_RING_OFFSET)
+		       && configure(gpu, keys.size, 1, buffer.size - LIL_GUC_RING_OFFSET);
+	};
+	using enum ConfigKey;
+	if (!set_up(buffers.requests, {RequestDescriptor, RequestRing, RequestRingSize})
+	    || !set_up(buffers.responses, {ResponseDescriptor, ResponseRing, ResponseRingSize}))
+		return false;
+	const uint32_t enable[] = {1, 0, 0};
+	if (!send(gpu, Action::ControlMessageBuffers, enable))
+		return false;
+
+	// Linux: xe_guc.c, guc_handle_mmio_msg()
+	constexpr GucScratch early{15};
+	auto messages = ptl::gt::read<GUC_SOFT_SCRATCH>(gpu, early).raw();
+	regs::write<GUC_SOFT_SCRATCH>(gpu->mmio(), early, regs::Value<GUC_SOFT_SCRATCH, G>{});
+	if (messages & (early_message::crash_dump | early_message::exception)) {
+		lil_log(ERROR, "gt: the GuC reports a failure during its start (%#x)\n", messages);
+		return false;
+	}
+	return true;
+}
+
 template <Generation G>
 std::optional<size_t>
 load_twice(GpuImpl<G> *gpu, const FirmwareInfo &firmware, const LilGucBuffers &buffers) {
@@ -569,7 +621,8 @@ load_twice(GpuImpl<G> *gpu, const FirmwareInfo &firmware, const LilGucBuffers &b
 		return std::nullopt;
 	write_ads(gpu, firmware, buffers);
 	constexpr uint32_t features = feature_flags::slpc | feature_flags::lite_restore;
-	if (!start(gpu, firmware, buffers.firmware.address, parameters(gpu, buffers, features)))
+	if (!start(gpu, firmware, buffers.firmware.address, parameters(gpu, buffers, features))
+	    || !enable_messages(gpu, buffers))
 		return std::nullopt;
 	return hwconfig_size;
 }
@@ -638,6 +691,8 @@ LilError buffer_sizes(const void *firmware, size_t size, LilGucBuffers *buffers)
 	buffers->ads.size = ads_size(*info);
 	buffers->log.size = log_size;
 	buffers->hwconfig.size = max_hwconfig_size;
+	buffers->requests.size = LIL_GUC_RING_OFFSET + request_ring_size;
+	buffers->responses.size = LIL_GUC_RING_OFFSET + response_ring_size;
 	buffers->fault_queues.size = fault_queues_size;
 	return LIL_SUCCESS;
 }
@@ -648,6 +703,18 @@ LilError load(GpuImpl<G> *gpu, const LilGucBuffers &buffers, size_t *hwconfig_si
 	auto firmware = parse_firmware(buffers.firmware.data, buffers.firmware.size);
 	if (!firmware)
 		return LIL_UNSUPPORTED;
+	for (auto buffer :
+	     {&buffers.ads,
+	      &buffers.log,
+	      &buffers.hwconfig,
+	      &buffers.requests,
+	      &buffers.responses,
+	      &buffers.fault_queues}) {
+		if (!buffer->data) {
+			lil_log(ERROR, "gt: a buffer of the GuC is missing\n");
+			return LIL_NO_RESOURCES;
+		}
+	}
 
 	gt::ForceWake<G> wake{gpu};
 	if (!wake.awake())
@@ -655,9 +722,7 @@ LilError load(GpuImpl<G> *gpu, const LilGucBuffers &buffers, size_t *hwconfig_si
 
 	auto size = load_twice(gpu, *firmware, buffers);
 	if (!size) {
-		log_state(gpu);
-		// Linux: xe_guc_pc.c, xe_guc_pc_fini_hw()
-		request_frequency(gpu, get<RP_STATE_CAP::Lowest>(gt::read<RP_STATE_CAP>(gpu)));
+		give_up(gpu);
 		return LIL_TIMEOUT;
 	}
 	*hwconfig_size = *size;
@@ -667,6 +732,28 @@ LilError load(GpuImpl<G> *gpu, const LilGucBuffers &buffers, size_t *hwconfig_si
 	return LIL_SUCCESS;
 }
 
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+void abandon(GpuImpl<G> *gpu) {
+	gt::ForceWake<G> wake{gpu};
+	give_up(gpu);
+}
+
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+LilGtFrequencies frequencies(GpuImpl<G> *gpu) {
+	gt::ForceWake<G> wake{gpu};
+	auto range = gt::read<RP_STATE_CAP>(gpu);
+	return {
+	    .actual = actual_mhz(gpu),
+	    .requested = requested_mhz(gpu),
+	    .lowest = to_mhz(get<RP_STATE_CAP::Lowest>(range)),
+	    .highest = to_mhz(get<RP_STATE_CAP::Highest>(range)),
+	};
+}
+
+template void abandon(GpuImpl<Generation::PantherLake> *);
+template LilGtFrequencies frequencies(GpuImpl<Generation::PantherLake> *);
 template LilError load(GpuImpl<Generation::PantherLake> *, const LilGucBuffers &, size_t *);
 
 } // namespace ptl::guc

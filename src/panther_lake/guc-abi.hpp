@@ -235,7 +235,28 @@ enum class MessageType : uint8_t {
 
 // Linux: abi/guc_actions_abi.h, enum xe_guc_action
 enum class Action : uint16_t {
+	Configure = 0x0508,
 	GetHwconfig = 0x4100,
+	// Enables or disables the buffers for messages.
+	ControlMessageBuffers = 0x4509,
 };
+
+// The keys of Action::Configure, with values of 64 bits except for the sizes. Linux:
+// abi/guc_klvs_abi.h, GUC_KLV_SELF_CFG_*
+enum class ConfigKey : uint16_t {
+	RequestRing = 0x0902,
+	RequestDescriptor = 0x0903,
+	RequestRingSize = 0x0904,
+	ResponseRing = 0x0905,
+	ResponseDescriptor = 0x0906,
+	ResponseRingSize = 0x0907,
+};
+
+// What the last scratch register reports as long as the GuC cannot send messages. Linux:
+// xe_guc_fwif.h, enum xe_guc_recv_message
+namespace early_message {
+inline constexpr uint32_t crash_dump = 1u << 1;
+inline constexpr uint32_t exception = 1u << 30;
+} // namespace early_message
 
 } // namespace ptl::guc

@@ -243,6 +243,8 @@ typedef enum LilInterruptEnableMask {
 	VSYNC_C
 } LilInterruptEnableMask;
 
+#define LIL_GUC_RING_OFFSET 4096
+
 // Memory that the GuC accesses, zeroed and mapped at address in the GTT.
 typedef struct LilGucBuffer {
 	void *data;
@@ -259,13 +261,26 @@ typedef struct LilGucBuffers {
 	LilGucBuffer ads;
 	// ... what the firmware logs ...
 	LilGucBuffer log;
-	// ... and the hwconfig table, a description of the GPU that its drivers in userspace need.
+	// ... the hwconfig table, a description of the GPU that its drivers in userspace need ...
 	LilGucBuffer hwconfig;
+	// ... and the messages to and from the GuC, which it handles once guc_load() returns. Each
+	// buffer starts with a descriptor (Linux: xe/abi/guc_communication_ctb_abi.h, struct
+	// guc_ct_buffer_desc); the ring follows at LIL_GUC_RING_OFFSET and takes the rest.
+	LilGucBuffer requests;
+	LilGucBuffer responses;
 	// The queues of page faults. They are mapped with PAT index 3, not cached by the CPU, and
 	// contiguous for the GPU's DMA, starting at fault_queues_dma.
 	LilGucBuffer fault_queues;
 	uint64_t fault_queues_dma;
 } LilGucBuffers;
+
+// The frequencies of the GT in MHz.
+typedef struct LilGtFrequencies {
+	unsigned actual;
+	unsigned requested;
+	unsigned lowest;
+	unsigned highest;
+} LilGtFrequencies;
 
 typedef struct LilGpu {
 	uint32_t max_connectors;
@@ -300,7 +315,7 @@ typedef struct LilGpu {
 	    struct LilGpu *gpu, size_t count, struct LilCrtc *const *crtcs, const LilModeInfo *modes
 	);
 
-	// The file with the GuC's firmware, by its path in linux-firmware. NULL, as the two functions
+	// The file with the GuC's firmware, by its path in linux-firmware. NULL, as the functions
 	// below, if lil cannot load it; the GPU can only be used for the display then.
 	const char *guc_firmware;
 	// Checks the contents of that file and sets the size of each buffer for guc_load().
@@ -308,6 +323,10 @@ typedef struct LilGpu {
 	// Loads and starts the GuC, and returns the size of the hwconfig table in hwconfig_size. This
 	// may take seconds if it fails.
 	LilError (*guc_load)(struct LilGpu *gpu, const LilGucBuffers *buffers, size_t *hwconfig_size);
+	// Logs the state of a GuC that does not work after guc_load(), and lowers the frequency of the
+	// GT, which guc_load() leaves at the highest one.
+	void (*guc_abandon)(struct LilGpu *gpu);
+	void (*gt_frequencies)(struct LilGpu *gpu, LilGtFrequencies *frequencies);
 
 	void *dev;
 } LilGpu;
