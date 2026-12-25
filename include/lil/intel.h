@@ -274,6 +274,25 @@ typedef struct LilGucBuffers {
 	uint64_t fault_queues_dma;
 } LilGucBuffers;
 
+#define LIL_MAX_CONTEXT_REGISTERS 8
+
+// A register of which each context of the render engine has its own value. The driver sets it from
+// within the context.
+typedef struct LilContextRegister {
+	uint32_t address;
+	// The bits to change, and what to change them to.
+	uint32_t mask;
+	uint32_t value;
+	// Whether the upper half of a write selects the bits of the lower half that change. Otherwise,
+	// the other bits have to be read before.
+	bool masked;
+	// Whether the register has several instances. A write goes to all of them, but a read has to
+	// select one that exists, such as this one.
+	bool replicated;
+	uint8_t group;
+	uint8_t instance;
+} LilContextRegister;
+
 // The frequencies of the GT in MHz.
 typedef struct LilGtFrequencies {
 	unsigned actual;
@@ -323,6 +342,9 @@ typedef struct LilGpu {
 	// Loads and starts the GuC, and returns the size of the hwconfig table in hwconfig_size. This
 	// may take seconds if it fails.
 	LilError (*guc_load)(struct LilGpu *gpu, const LilGucBuffers *buffers, size_t *hwconfig_size);
+	// Lists the registers that the first context has to set, from which the others are copied:
+	// workarounds and tuning. Returns their number, up to LIL_MAX_CONTEXT_REGISTERS.
+	size_t (*context_registers)(struct LilGpu *gpu, LilContextRegister *registers);
 	// Logs the state of a GuC that does not work after guc_load(), and lowers the frequency of the
 	// GT, which guc_load() leaves at the highest one.
 	void (*guc_abandon)(struct LilGpu *gpu);

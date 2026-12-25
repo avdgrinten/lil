@@ -2,6 +2,7 @@
 
 #include <array>
 #include <lil/imports.h>
+#include <lil/intel.h>
 #include <stdint.h>
 #include <utility>
 
@@ -59,6 +60,8 @@ struct State {
 	uint32_t timestamp_khz = 0;
 	// Whether the firmware has reserved memory for the metadata of compressed memory.
 	bool compression = false;
+	// Whether compute work can be preempted in the middle of a thread.
+	bool mid_thread_preemption = false;
 	// Whether reads have to flush the writes before them.
 	bool flush_writes = false;
 	// Whether lil has given up on STEER_SEMAPHORE and reported it.
@@ -127,6 +130,11 @@ template <Generation G>
 size_t engine_registers(
     const GpuImpl<G> *gpu, std::array<EngineRegister, max_engine_registers> &registers
 );
+
+// Implements LilGpu::context_registers().
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+size_t context_registers(const GpuImpl<G> *gpu, LilContextRegister *registers);
 
 // Programs the registers of the GT, which is awake, that do not depend on what runs on it.
 template <Generation G>

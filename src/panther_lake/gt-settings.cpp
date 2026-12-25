@@ -187,6 +187,33 @@ void for_each_render_setting(const ptl::gt::State &gt, F visit) {
 	visit(nonpriv_setting<VFLSKPD, G>("Wa_14024997852", 1));
 }
 
+// The settings of the registers that each context of the render engine has values of its own for.
+// Linux: xe_wa.c, lrc_was, xe_tuning.c, lrc_tunings, and xe_hw_engine.c, lrc_setup
+template <Generation G, typename F>
+void for_each_context_setting(const ptl::gt::State &gt, F visit) {
+	visit(setting<CHICKEN_RASTER_2, G>("Wa_14021567978", CHICKEN_RASTER_2::TbimrFastClip{true}));
+	visit(setting<FF_MODE, G>("Wa_14026781792", FF_MODE::DisableTePatchControl{true}));
+	visit(
+	    setting<COMMON_SLICE_CHICKEN4, G>(
+	        "Wa_22021007897 and hardware filtering",
+	        COMMON_SLICE_CHICKEN4::SbePushConstantBehindFix{true},
+	        COMMON_SLICE_CHICKEN4::HardwareFiltering{true}
+	    )
+	);
+	visit(
+	    setting<SLICE_COMMON_ECO_CHICKEN1, G>(
+	        "Wa_14024681466", SLICE_COMMON_ECO_CHICKEN1::FastClearValignFix{true}
+	    )
+	);
+	if (!gt.mid_thread_preemption)
+		visit(
+		    setting<RCS_CS_CHICKEN1, G>(
+		        "preemption",
+		        RCS_CS_CHICKEN1::ComputePreemption{RCS_CS_CHICKEN1::Level::ThreadGroup}
+		    )
+		);
+}
+
 // Keeps the render engine's idle delay below the time after which it may power down. Linux:
 // xe_hw_engine.c, adjust_idledly(), Wa_16023105232
 template <Generation G>
@@ -342,6 +369,28 @@ size_t engine_registers(
 	return count;
 }
 
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+size_t context_registers(const GpuImpl<G> *gpu, LilContextRegister *registers) {
+	size_t count = 0;
+	for_each_context_setting<G>(gpu->gt, [&](const Setting &s) {
+		lil_assert(count < LIL_MAX_CONTEXT_REGISTERS);
+		auto steering = steering_of(s.address);
+		auto target = steering ? gpu->gt.steering[std::to_underlying(*steering)] : SteeringTarget{};
+		registers[count++] = {
+		    .address = s.address,
+		    .mask = s.mask,
+		    .value = s.value,
+		    .masked = s.masked,
+		    .replicated = steering.has_value(),
+		    .group = target.group,
+		    .instance = target.instance,
+		};
+	});
+	return count;
+}
+
+template size_t context_registers(const GpuImpl<Generation::PantherLake> *, LilContextRegister *);
 template size_t engine_registers(
     const GpuImpl<Generation::PantherLake> *, std::array<EngineRegister, max_engine_registers> &
 );

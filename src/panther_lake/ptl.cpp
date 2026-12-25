@@ -306,6 +306,9 @@ bool init_gpu(GpuImpl<G> *gpu) {
 		gpu->guc_load = [](LilGpu *lil_gpu, const LilGucBuffers *buffers, size_t *hwconfig_size) {
 			return guc::load(GpuImpl<G>::from(lil_gpu), *buffers, hwconfig_size);
 		};
+		gpu->context_registers = [](LilGpu *lil_gpu, LilContextRegister *registers) {
+			return gt::context_registers(GpuImpl<G>::from(lil_gpu), registers);
+		};
 		gpu->guc_abandon = [](LilGpu *lil_gpu) { guc::abandon(GpuImpl<G>::from(lil_gpu)); };
 		gpu->gt_frequencies = [](LilGpu *lil_gpu, LilGtFrequencies *frequencies) {
 			*frequencies = guc::frequencies(GpuImpl<G>::from(lil_gpu));
