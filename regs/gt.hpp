@@ -227,6 +227,18 @@ static_assert(check<STEER_SEMAPHORE, MCR_SELECTOR>());
 
 #pragma mark - Fuses
 
+// PTL: regs/xe_gt_regs.h, XEHP_FUSE4
+struct FUSE4 : Register<FUSE4> {
+	static constexpr Gens gens = PTL;
+	static constexpr Access access = Access::RO;
+	static constexpr auto addresses = at(0x9114);
+
+	// Whether compute work can only be preempted between thread groups.
+	struct MidThreadPreemptionDisabled : Field<bool, bit(20)> {};
+
+	using fields = FieldList<MidThreadPreemptionDisabled>;
+};
+
 // PTL: regs/xe_gt_regs.h, MIRROR_FUSE3
 struct MIRROR_FUSE3 : Register<MIRROR_FUSE3> {
 	static constexpr Gens gens = PTL;
@@ -305,6 +317,7 @@ struct FLAT_CCS_BASE_RANGE_LOWER : Register<FLAT_CCS_BASE_RANGE_LOWER> {
 };
 
 static_assert(check<
+              FUSE4,
               MIRROR_FUSE3,
               MIRROR_L3BANK_ENABLE,
               EU_ENABLE,
@@ -416,10 +429,25 @@ struct STATELESS_COMPRESSION_CTRL : Register<STATELESS_COMPRESSION_CTRL> {
 	using fields = FieldList<UnifiedFormat>;
 };
 
+// PTL: regs/xe_gt_regs.h, CHICKEN_RASTER_2
+struct CHICKEN_RASTER_2 : Register<CHICKEN_RASTER_2> {
+	static constexpr Gens gens = PTL;
+	static constexpr bool masked = true;
+	static constexpr auto addresses = at(0x6208);
+
+	struct TbimrFastClip : Field<bool, bit(5)> {};
+
+	using fields = FieldList<TbimrFastClip>;
+};
+
 // PTL: regs/xe_gt_regs.h, FF_MODE
 struct FF_MODE : Register<FF_MODE> {
 	static constexpr Gens gens = PTL;
 	static constexpr auto addresses = at(0x6210);
+
+	struct DisableTePatchControl : Field<bool, bit(4)> {};
+
+	using fields = FieldList<DisableTePatchControl>;
 };
 
 // PTL: regs/xe_gt_regs.h, VFLSKPD
@@ -427,6 +455,29 @@ struct VFLSKPD : Register<VFLSKPD> {
 	static constexpr Gens gens = PTL;
 	static constexpr bool masked = true;
 	static constexpr auto addresses = at(0x62A8);
+};
+
+// PTL: regs/xe_gt_regs.h, XEHP_COMMON_SLICE_CHICKEN4
+struct COMMON_SLICE_CHICKEN4 : Register<COMMON_SLICE_CHICKEN4> {
+	static constexpr Gens gens = PTL;
+	static constexpr bool masked = true;
+	static constexpr auto addresses = at(0x7300);
+
+	struct SbePushConstantBehindFix : Field<bool, bit(12)> {};
+	struct HardwareFiltering : Field<bool, bit(5)> {};
+
+	using fields = FieldList<SbePushConstantBehindFix, HardwareFiltering>;
+};
+
+// PTL: regs/xe_gt_regs.h, XEHP_SLICE_COMMON_ECO_CHICKEN1
+struct SLICE_COMMON_ECO_CHICKEN1 : Register<SLICE_COMMON_ECO_CHICKEN1> {
+	static constexpr Gens gens = PTL;
+	static constexpr bool masked = true;
+	static constexpr auto addresses = at(0x731C);
+
+	struct FastClearValignFix : Field<bool, bit(13)> {};
+
+	using fields = FieldList<FastClearValignFix>;
 };
 
 // PTL: regs/xe_gt_regs.h, CCCHKNREG1
@@ -527,8 +578,11 @@ struct TDL_CHICKEN : Register<TDL_CHICKEN> {
 
 static_assert(check<
               STATELESS_COMPRESSION_CTRL,
+              CHICKEN_RASTER_2,
               FF_MODE,
               VFLSKPD,
+              COMMON_SLICE_CHICKEN4,
+              SLICE_COMMON_ECO_CHICKEN1,
               CCCHKNREG1,
               L3SQCREG2,
               L3SQCREG3,
@@ -678,6 +732,24 @@ struct RCU_MODE : Register<RCU_MODE> {
 	using fields = FieldList<ComputeEngines>;
 };
 
+// PTL: regs/xe_engine_regs.h, CS_CHICKEN1
+struct RCS_CS_CHICKEN1 : Register<RCS_CS_CHICKEN1> {
+	static constexpr Gens gens = PTL;
+	static constexpr bool masked = true;
+	static constexpr auto addresses = at(0x2580);
+
+	// Where compute work can be preempted.
+	enum class Level : uint8_t {
+		MidThread = 0,
+		ThreadGroup = 1,
+		Command = 2,
+	};
+
+	struct ComputePreemption : Field<Level, bits(2, 1)> {};
+
+	using fields = FieldList<ComputePreemption>;
+};
+
 static_assert(check<
               RCS_PSMI_CTL,
               RCS_PWRCTX_MAXCNT,
@@ -689,6 +761,7 @@ static_assert(check<
               RCS_CMD_CCTL,
               RCS_CSFE_CHICKEN1,
               RCS_GFX_MODE,
-              RCU_MODE>());
+              RCU_MODE,
+              RCS_CS_CHICKEN1>());
 
 } // namespace regs::gt
