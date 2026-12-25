@@ -750,6 +750,97 @@ struct RCS_CS_CHICKEN1 : Register<RCS_CS_CHICKEN1> {
 	using fields = FieldList<ComputePreemption>;
 };
 
+// What the engine is doing. Linux only reports these registers when the engine hangs.
+
+// The ring from which the engine reads commands: its end and its start, both as offsets
+//
+// PTL: regs/xe_engine_regs.h, RING_TAIL
+struct RCS_TAIL : Register<RCS_TAIL> {
+	static constexpr Gens gens = PTL;
+	static constexpr Access access = Access::RO;
+	static constexpr auto addresses = at(0x2030);
+};
+
+// PTL: regs/xe_engine_regs.h, RING_HEAD
+struct RCS_HEAD : Register<RCS_HEAD> {
+	static constexpr Gens gens = PTL;
+	static constexpr Access access = Access::RO;
+	static constexpr auto addresses = at(0x2034);
+};
+
+// ... its address, and its size
+//
+// PTL: regs/xe_engine_regs.h, RING_START
+struct RCS_START : Register<RCS_START> {
+	static constexpr Gens gens = PTL;
+	static constexpr Access access = Access::RO;
+	static constexpr auto addresses = at(0x2038);
+};
+
+// PTL: regs/xe_engine_regs.h, RING_CTL
+struct RCS_CTL : Register<RCS_CTL> {
+	static constexpr Gens gens = PTL;
+	static constexpr Access access = Access::RO;
+	static constexpr auto addresses = at(0x203C);
+};
+
+// The command that the engine executes, and its address
+//
+// PTL: regs/xe_engine_regs.h, RING_IPEHR
+struct RCS_IPEHR : Register<RCS_IPEHR> {
+	static constexpr Gens gens = PTL;
+	static constexpr Access access = Access::RO;
+	static constexpr auto addresses = at(0x2068);
+};
+
+// PTL: regs/xe_engine_regs.h, RING_ACTHD
+struct RCS_ACTHD : Register<RCS_ACTHD> {
+	static constexpr Gens gens = PTL;
+	static constexpr Access access = Access::RO;
+	static constexpr auto addresses = at(0x2074);
+};
+
+// PTL: regs/xe_engine_regs.h, RING_ACTHD_UDW
+struct RCS_ACTHD_HIGH : Register<RCS_ACTHD_HIGH> {
+	static constexpr Gens gens = PTL;
+	static constexpr Access access = Access::RO;
+	static constexpr auto addresses = at(0x205C);
+};
+
+// Which units of the engine are done
+//
+// PTL: regs/xe_engine_regs.h, RING_INSTDONE
+struct RCS_INSTDONE : Register<RCS_INSTDONE> {
+	static constexpr Gens gens = PTL;
+	static constexpr Access access = Access::RO;
+	static constexpr auto addresses = at(0x206C);
+};
+
+// The errors that the engine has reported and those that it sees now
+//
+// PTL: regs/xe_engine_regs.h, RING_EIR
+struct RCS_EIR : Register<RCS_EIR> {
+	static constexpr Gens gens = PTL;
+	static constexpr Access access = Access::RO;
+	static constexpr auto addresses = at(0x20B0);
+};
+
+// PTL: regs/xe_engine_regs.h, RING_ESR
+struct RCS_ESR : Register<RCS_ESR> {
+	static constexpr Gens gens = PTL;
+	static constexpr Access access = Access::RO;
+	static constexpr auto addresses = at(0x20B8);
+};
+
+// The context that the engine executes
+//
+// PTL: regs/xe_engine_regs.h, RING_CURRENT_LRCA
+struct RCS_CURRENT_LRCA : Register<RCS_CURRENT_LRCA> {
+	static constexpr Gens gens = PTL;
+	static constexpr Access access = Access::RO;
+	static constexpr auto addresses = at(0x2240);
+};
+
 static_assert(check<
               RCS_PSMI_CTL,
               RCS_PWRCTX_MAXCNT,
@@ -762,6 +853,17 @@ static_assert(check<
               RCS_CSFE_CHICKEN1,
               RCS_GFX_MODE,
               RCU_MODE,
-              RCS_CS_CHICKEN1>());
+              RCS_CS_CHICKEN1,
+              RCS_TAIL,
+              RCS_HEAD,
+              RCS_START,
+              RCS_CTL,
+              RCS_IPEHR,
+              RCS_ACTHD,
+              RCS_ACTHD_HIGH,
+              RCS_INSTDONE,
+              RCS_EIR,
+              RCS_ESR,
+              RCS_CURRENT_LRCA>());
 
 } // namespace regs::gt

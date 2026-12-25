@@ -357,8 +357,8 @@ typedef struct LilGpu {
 	// Lists the registers that the first context has to set, from which the others are copied:
 	// workarounds and tuning. Returns their number, up to LIL_MAX_CONTEXT_REGISTERS.
 	size_t (*context_registers)(struct LilGpu *gpu, LilContextRegister *registers);
-	// Logs the state of a GuC that does not work after guc_load(), and lowers the frequency of the
-	// GT, which guc_load() leaves at the highest one.
+	// Logs the state of a GuC or a render engine that does not work after guc_load(), and lowers
+	// the frequency of the GT, which guc_load() leaves at the highest one.
 	void (*guc_abandon)(struct LilGpu *gpu);
 	void (*gt_frequencies)(struct LilGpu *gpu, LilGtFrequencies *frequencies);
 

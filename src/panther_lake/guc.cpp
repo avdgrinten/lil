@@ -220,6 +220,34 @@ void log_registers(GpuImpl<G> *gpu) {
 		);
 }
 
+// Logs what the render engine is doing, while the GT is awake.
+template <Generation G>
+void log_engine(GpuImpl<G> *gpu) {
+	using namespace regs::gt;
+	lil_log(
+	    ERROR,
+	    "gt: render engine: context %#x, ring %#x (control %#x) from %#x to %#x, status page %#x\n",
+	    ptl::gt::read<RCS_CURRENT_LRCA>(gpu).raw(),
+	    ptl::gt::read<RCS_START>(gpu).raw(),
+	    ptl::gt::read<RCS_CTL>(gpu).raw(),
+	    ptl::gt::read<RCS_HEAD>(gpu).raw(),
+	    ptl::gt::read<RCS_TAIL>(gpu).raw(),
+	    ptl::gt::read<RCS_HWS_PGA>(gpu).raw()
+	);
+	lil_log(
+	    ERROR,
+	    "gt: render engine: command %#x at %#x%08x, units done %#x, errors %#x and %#x, masked "
+	    "interrupts %#x\n",
+	    ptl::gt::read<RCS_IPEHR>(gpu).raw(),
+	    ptl::gt::read<RCS_ACTHD_HIGH>(gpu).raw(),
+	    ptl::gt::read<RCS_ACTHD>(gpu).raw(),
+	    ptl::gt::read<RCS_INSTDONE>(gpu).raw(),
+	    ptl::gt::read<RCS_EIR>(gpu).raw(),
+	    ptl::gt::read<RCS_ESR>(gpu).raw(),
+	    ptl::gt::read<RCS_IMR>(gpu).raw()
+	);
+}
+
 // Linux: xe_guc_pc.c, xe_guc_pc_fini_hw()
 template <Generation G>
 void give_up(GpuImpl<G> *gpu) {
@@ -749,6 +777,7 @@ template <Generation G>
     requires GenIn<G, regs::PTL>
 void abandon(GpuImpl<G> *gpu) {
 	gt::ForceWake<G> wake{gpu};
+	log_engine(gpu);
 	give_up(gpu);
 }
 
