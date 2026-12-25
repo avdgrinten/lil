@@ -601,6 +601,22 @@ struct RCS_FORCE_TO_NONPRIV : Register<RCS_FORCE_TO_NONPRIV> {
 	using fields = FieldList<Deny, AccessMode, Address, Range>;
 };
 
+// The address of the engine's status page
+//
+// PTL: regs/xe_engine_regs.h, RING_HWS_PGA
+struct RCS_HWS_PGA : Register<RCS_HWS_PGA> {
+	static constexpr Gens gens = PTL;
+	static constexpr auto addresses = at(0x2080);
+};
+
+// The interrupts that the engine does not raise
+//
+// PTL: regs/xe_engine_regs.h, RING_IMR
+struct RCS_IMR : Register<RCS_IMR> {
+	static constexpr Gens gens = PTL;
+	static constexpr auto addresses = at(0x20A8);
+};
+
 // The interrupts that the engine does not report in its status page
 //
 // PTL: regs/xe_engine_regs.h, RING_HWSTAM
@@ -667,6 +683,8 @@ static_assert(check<
               RCS_PWRCTX_MAXCNT,
               RCS_IDLEDLY,
               RCS_FORCE_TO_NONPRIV,
+              RCS_HWS_PGA,
+              RCS_IMR,
               RCS_HWSTAM,
               RCS_CMD_CCTL,
               RCS_CSFE_CHICKEN1,
