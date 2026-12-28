@@ -15,6 +15,8 @@ enum LilLogType {
 	INFO,
 	VERBOSE,
 	DEBUG,
+	// Not a problem, but worth to be shown by default.
+	NOTICE,
 };
 
 #ifndef __STDC_HOSTED__

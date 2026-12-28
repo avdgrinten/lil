@@ -274,7 +274,7 @@ bool check_default_image(
 	for (size_t i = layout_of(engine).registers_end + 1; i < size; i++)
 		num_saved += state(i) != 0;
 	lil_log(
-	    INFO,
+	    NOTICE,
 	    "gt: the default context of the %s engine has %zu dwords of state\n",
 	    engine_name(engine),
 	    num_saved
