@@ -7,6 +7,7 @@
 
 using namespace regs::gt;
 using regs::DssFuse;
+using regs::Engine;
 using regs::ForceWakeDomain;
 using regs::get;
 using regs::GtType;
@@ -141,6 +142,20 @@ uint32_t read_timestamp_khz(GpuImpl<G> *gpu) {
 	if (!crystal_khz)
 		lil_log(WARNING, "gt: unknown crystal clock (%#x)\n", config.raw());
 	return crystal_khz >> (3 - get<RPM_CONFIG0::CtcShift>(config));
+}
+
+// Reads a counter that has two registers. Linux: xe_query.c, hwe_read_timestamp()
+template <typename Low, typename High, Generation G>
+uint64_t read_counter(GpuImpl<G> *gpu, Engine engine) {
+	auto high = ptl::gt::read<High>(gpu, engine).raw();
+	while (true) {
+		auto low = ptl::gt::read<Low>(gpu, engine).raw();
+		// The lower register may have overflowed in between.
+		auto high_after = ptl::gt::read<High>(gpu, engine).raw();
+		if (high == high_after)
+			return uint64_t{high} << 32 | low;
+		high = high_after;
+	}
 }
 
 } // namespace
@@ -303,6 +318,44 @@ bool init(GpuImpl<G> *gpu) {
 	return true;
 }
 
+// Linux: xe_query.c, query_gt_list(), and xe_gt_topology.c, load_l3_bank_mask()
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+LilGtInfo info(const GpuImpl<G> *gpu) {
+	const auto &gt = gpu->gt;
+	const auto &topology = gt.topology;
+	LilGtInfo info{
+	    .ip_major = gt.graphics.architecture,
+	    .ip_minor = gt.graphics.release,
+	    .ip_revision = gt.graphics.revision,
+	    .timestamp_frequency = gt.timestamp_khz * 1000,
+	    .compression = gt.compression,
+	    .geometry_dss{},
+	    .compute_dss{},
+	    .eus_per_dss = topology.eus,
+	    .l3_banks = 0,
+	};
+	static_assert(LIL_NUM_DSS_MASKS == std::tuple_size_v<decltype(topology.geometry_dss)>);
+	for (size_t i = 0; i < LIL_NUM_DSS_MASKS; i++) {
+		info.geometry_dss[i] = topology.geometry_dss[i];
+		info.compute_dss[i] = topology.compute_dss[i];
+	}
+	for (unsigned node = 0; node < 2; node++) {
+		if (topology.l3_nodes >> node & 1)
+			info.l3_banks |= uint64_t{topology.l3_banks} << (32 * node);
+	}
+	return info;
+}
+
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+void read_engine_clocks(GpuImpl<G> *gpu, regs::Engine engine, LilEngineClocks &clocks) {
+	clocks.cpu_time = lil_get_time_ns();
+	clocks.timestamp = read_counter<RING_TIMESTAMP, RING_TIMESTAMP_HIGH>(gpu, engine);
+	clocks.cpu_duration = lil_get_time_ns() - clocks.cpu_time;
+	clocks.context_runtime = read_counter<RING_CTX_TIMESTAMP, RING_CTX_TIMESTAMP_HIGH>(gpu, engine);
+}
+
 template uint32_t read_raw(GpuImpl<Generation::PantherLake> *, uint32_t);
 template void write_raw(GpuImpl<Generation::PantherLake> *, uint32_t, uint32_t);
 template void request_wake(GpuImpl<Generation::PantherLake> *, ForceWakeDomain, bool);
@@ -310,5 +363,8 @@ template bool
 is_wake_acknowledged(GpuImpl<Generation::PantherLake> *, ForceWakeDomain, bool, uint32_t &);
 template class ForceWake<Generation::PantherLake>;
 template bool init(GpuImpl<Generation::PantherLake> *);
+template LilGtInfo info(const GpuImpl<Generation::PantherLake> *);
+template void
+read_engine_clocks(GpuImpl<Generation::PantherLake> *, regs::Engine, LilEngineClocks &);
 
 } // namespace ptl::gt

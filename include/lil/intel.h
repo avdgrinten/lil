@@ -271,6 +271,37 @@ typedef struct LilMemory {
 	size_t num_runs;
 } LilMemory;
 
+#define LIL_NUM_DSS_MASKS 3
+
+// What drivers in userspace need to know about the main GT.
+typedef struct LilGtInfo {
+	// The version of the graphics IP, such as 30.01.
+	uint16_t ip_major;
+	uint16_t ip_minor;
+	uint16_t ip_revision;
+	// How often the timestamps of the engines count per second.
+	uint32_t timestamp_frequency;
+	// Whether the firmware has reserved memory for the metadata of compressed memory.
+	bool compression;
+	// A bit per dual subslice (DSS, Xe core) that can render, and per one that can compute.
+	uint32_t geometry_dss[LIL_NUM_DSS_MASKS];
+	uint32_t compute_dss[LIL_NUM_DSS_MASKS];
+	// A bit per execution unit of each DSS.
+	uint32_t eus_per_dss;
+	// A bit per L3 bank, 32 for each node.
+	uint64_t l3_banks;
+} LilGtInfo;
+
+// The clocks of an engine. Those of the engine itself count in ticks of its timestamps.
+typedef struct LilEngineClocks {
+	uint64_t timestamp;
+	// For how long the engine has executed its current context, since that was created.
+	uint64_t context_runtime;
+	// The time of lil_get_time_ns() right before the timestamp was read, and how long that took.
+	uint64_t cpu_time;
+	uint64_t cpu_duration;
+} LilEngineClocks;
+
 typedef struct LilGpu {
 	uint32_t max_connectors;
 	uint32_t num_connectors;
