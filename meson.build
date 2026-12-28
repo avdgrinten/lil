@@ -83,6 +83,7 @@ sources = files(
 	'src/panther_lake/link.cpp',
 	'src/panther_lake/panel.cpp',
 	'src/panther_lake/phy.cpp',
+	'src/panther_lake/page-tables.cpp',
 	'src/panther_lake/pipe.cpp',
 	'src/panther_lake/plane.cpp',
 	'src/panther_lake/pll.cpp',
