@@ -79,6 +79,7 @@ sources = files(
 	'src/panther_lake/engine-context.cpp',
 	'src/panther_lake/gt-settings.cpp',
 	'src/panther_lake/gt.cpp',
+	'src/panther_lake/guc-channel.cpp',
 	'src/panther_lake/hdmi.cpp',
 	'src/panther_lake/link.cpp',
 	'src/panther_lake/panel.cpp',
