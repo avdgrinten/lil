@@ -352,7 +352,18 @@ struct GUC_TLB_INV_DESC1 : Register<GUC_TLB_INV_DESC1> {
 	using fields = FieldList<Invalidate>;
 };
 
-static_assert(check<GUC_HOST_INTERRUPT, GUC_MESSAGE, GUC_TLB_INV_DESC0, GUC_TLB_INV_DESC1>());
+// What virtual functions can do. Reading it has no effect of its own.
+//
+// PTL: regs/xe_regs.h, VF_CAP_REG
+struct VF_CAPABILITIES : Register<VF_CAPABILITIES> {
+	static constexpr Gens gens = PTL;
+	static constexpr Access access = Access::RO;
+	static constexpr auto addresses = at(0x1901F8);
+};
+
+static_assert(
+    check<GUC_HOST_INTERRUPT, GUC_MESSAGE, GUC_TLB_INV_DESC0, GUC_TLB_INV_DESC1, VF_CAPABILITIES>()
+);
 
 #pragma mark - Frequency
 
