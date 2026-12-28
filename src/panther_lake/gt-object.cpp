@@ -402,10 +402,12 @@ void LilGt::set_queue_active_locked(LilQueue *queue, Engine engine, bool active)
 	auto &queues = active_queues_[std::to_underlying(engine)];
 	if (active == queue->active_hook.linked)
 		return;
-	if (active)
+	if (active) {
 		queues.push_back(queue);
-	else
+		wake_locked(watchdog_);
+	} else {
 		queues.erase(queue);
+	}
 }
 
 // ---- interrupts and events
@@ -607,6 +609,7 @@ void LilGt::handle_broken_channel() {
 	for (auto vm = address_spaces_.front(); vm; vm = decltype(address_spaces_)::next(vm))
 		vm->schedule();
 	wake_locked(page_fault_);
+	wake_locked(watchdog_);
 	schedule();
 }
 

@@ -83,6 +83,7 @@ sources = files(
 	'src/panther_lake/gt-object.cpp',
 	'src/panther_lake/gt-settings.cpp',
 	'src/panther_lake/gt-start.cpp',
+	'src/panther_lake/gt-watchdog.cpp',
 	'src/panther_lake/gt.cpp',
 	'src/panther_lake/guc-ads.cpp',
 	'src/panther_lake/guc-channel.cpp',

@@ -116,6 +116,7 @@ Task<> LilGt::start_up(LilCallback done) {
 	lil_log(NOTICE, "gt: the GuC is running\n");
 	starting_ = false;
 	started_ = true;
+	spawn(watch_queues());
 	spawn(log_frequency());
 	finish(done, LIL_SUCCESS);
 }

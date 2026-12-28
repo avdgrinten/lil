@@ -253,6 +253,14 @@ private:
 	// Logs what the GuC has logged.
 	void dump_guc_log() const;
 
+	// ---- the watchdog, which bans queues whose jobs do not get done
+	tasks::Task<> watch_queues();
+	bool has_active_queues();
+	tasks::Task<> check_queues(regs::Engine engine);
+	// Whether the clock of the engine is needed, as it executes one of the contexts.
+	bool needs_clock(regs::Engine engine);
+	void check_queues(regs::Engine engine, bool awake);
+
 	ptl::gt::GtGpu *const gpu_;
 	const ptl::guc::FirmwareInfo firmware_;
 	const void *firmware_data_;
@@ -273,6 +281,9 @@ private:
 
 	// Held from the request to wake up until the GT may sleep again.
 	tasks::Mutex wake_mutex_;
+	// How often in a row the GT did not wake up for the watchdog.
+	unsigned num_wake_failures_ = 0;
+
 	bool starting_ = false;
 	bool started_ = false;
 	bool failure_handled_ = false;
@@ -301,6 +312,8 @@ private:
 	List<LilQueue, &LilQueue::all_hook> queues_;
 	List<LilVm, &LilVm::all_hook> address_spaces_;
 	std::array<List<LilQueue, &LilQueue::active_hook>, LIL_NUM_ENGINES> active_queues_;
+	// Woken up when a queue becomes active.
+	tasks::Waiter watchdog_;
 	ptl::gt::PageTableList leaked_tables_;
 
 	// The page faults without an answer. An engine waits for the answers, so that there are not
