@@ -13,6 +13,8 @@
 #include "src/panther_lake/guc-channel.hpp"
 #include "src/panther_lake/guc.hpp"
 #include "src/panther_lake/page-fault.hpp"
+#include "src/panther_lake/page-tables.hpp"
+#include "src/panther_lake/vm.hpp"
 #include "src/task.hpp"
 
 // The GT at run time: LilGt, which owns what queues and address spaces share. gt.hpp has what works
@@ -34,6 +36,10 @@ inline constexpr uint8_t pat_uncached = 3;
 // The IDs of contexts are those that the GuC knows. It could have up to 65534 (Linux:
 // abi/guc_scheduler_abi.h, GUC_ID_MAX).
 inline constexpr uint32_t max_queues = 8192;
+// The GPU has 20 bits for it (Linux: xe_device_types.h, XE_MAX_ASID). Contexts without an address
+// space use 0.
+inline constexpr uint32_t max_address_spaces = 8192;
+
 // The part of the GTT for the GuC and the engines. The GuC reaches neither the lowest 8 MiB nor
 // anything from 0xFEE00000 on, and scanout has everything below 2 GiB.
 inline constexpr uint32_t gtt_base = 0x8000'0000;
@@ -121,6 +127,7 @@ public:
 
 	ptl::gt::GtGpu *gpu() const { return gpu_; }
 	ptl::gt::GucChannel &channel() { return channel_; }
+	ptl::gt::PageTablePool &page_tables() { return page_tables_; }
 
 	bool is_failed();
 	bool is_failed_locked() const { return failed_; }
@@ -140,12 +147,23 @@ public:
 	void free_gtt_address(GpuAddr address, size_t size);
 	// Returns false if the GT has failed. The executor is that of the task.
 	tasks::Task<bool> invalidate_gtt(tasks::Executor &executor);
+	// Makes the engines use the current entries for a part of an address space.
+	tasks::Task<bool>
+	invalidate_address_space(tasks::Executor &executor, uint32_t id, uint64_t start, uint64_t end);
+
 	// Returns the ID.
 	std::optional<uint32_t> add_queue_id();
 	void free_queue_id(uint32_t id);
 	void set_queue(LilQueue *queue, uint32_t id);
 	// Forgets the queue. The ID can only be used again if the GuC has forgotten it as well.
 	void remove_queue(LilQueue *queue, uint32_t id, bool free_id);
+	std::optional<uint32_t> add_address_space_id();
+	void free_address_space_id(uint32_t id);
+	void add_address_space(LilVm *vm);
+	void remove_address_space(LilVm *vm, bool free_id);
+	// Keeps tables that the GPU may still use after a failure.
+	void leak_tables(ptl::gt::PageTableList &tables);
+
 	// The queue has pending jobs or none, with the lock held.
 	void set_queue_active_locked(LilQueue *queue, regs::Engine engine, bool active);
 
@@ -234,6 +252,7 @@ private:
 	std::array<std::span<const uint8_t>, LIL_NUM_ENGINES> default_contexts_{};
 
 	ptl::gt::GucChannel channel_;
+	ptl::gt::PageTablePool page_tables_;
 
 	// Held from the request to wake up until the GT may sleep again.
 	tasks::Mutex wake_mutex_;
@@ -251,11 +270,14 @@ private:
 	uint32_t last_invalidation_ = 0;
 
 	ptl::gt::IdAllocator<0, ptl::gt::max_queues> queue_ids_;
+	ptl::gt::IdAllocator<1, ptl::gt::max_address_spaces> address_space_ids_;
 	ptl::gt::GttAllocator<ptl::gt::gtt_base, ptl::gt::gtt_range_size> gtt_addresses_;
 
 	std::array<LilQueue *, ptl::gt::max_queues> queues_by_id_{};
 	List<LilQueue, &LilQueue::all_hook> queues_;
+	List<LilVm, &LilVm::all_hook> address_spaces_;
 	std::array<List<LilQueue, &LilQueue::active_hook>, LIL_NUM_ENGINES> active_queues_;
+	ptl::gt::PageTableList leaked_tables_;
 
 	// The page faults without an answer. An engine waits for the answers, so that there are not
 	// many.

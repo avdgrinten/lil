@@ -50,6 +50,7 @@ constexpr uint32_t unknown_context = 0xFFFF'FFFF;
 
 // Invalidation of the TLB through the GuC: what to invalidate. The bits from 8 on are 0, so that
 // the GuC waits for the accesses that use the old entries. Linux: abi/guc_actions_abi.h
+constexpr uint32_t invalidate_range = 1;
 constexpr uint32_t invalidate_guc = 3;
 constexpr uint32_t flush_caches = 1u << 31;
 
@@ -157,6 +158,7 @@ LilGt::LilGt(
   failed_callback_{options.failed},
   coherent_{static_cast<uint8_t *>(options.coherent.cpu)},
   channel_{*this, *this},
+  page_tables_{lock},
   wake_mutex_{*this} {}
 
 LilError LilGt::create(GtGpu *gpu, LilWq *wq, const LilGtOptions &options, LilGt **result) {
@@ -297,6 +299,28 @@ Task<bool> LilGt::invalidate_gtt(Executor &executor) {
 	co_return co_await invalidate_tlb(executor, invalidate_guc, {});
 }
 
+// Linux: xe_guc_tlb_inval.c, send_tlb_inval_ppgtt() and normalize_invalidation_range()
+Task<bool>
+LilGt::invalidate_address_space(Executor &executor, uint32_t id, uint64_t start, uint64_t end) {
+	// The GuC takes ranges of 2^n pages that are aligned to their size, but none between 2 MiB and
+	// 16 MiB.
+	constexpr unsigned page_shift = 12;
+	unsigned shift = page_shift;
+	while ((start >> shift) != ((end - 1) >> shift))
+		shift++;
+	if (shift >= 21)
+		shift = std::max(shift, 24u);
+	start = start >> shift << shift;
+
+	const uint32_t range[] = {
+	    id,
+	    static_cast<uint32_t>(start),
+	    static_cast<uint32_t>(start >> 32),
+	    shift - page_shift,
+	};
+	co_return co_await invalidate_tlb(executor, invalidate_range, range);
+}
+
 Task<bool>
 LilGt::invalidate_tlb(Executor &executor, uint32_t what, std::span<const uint32_t> range) {
 	Invalidation invalidation{
@@ -338,6 +362,37 @@ void LilGt::remove_queue(LilQueue *queue, uint32_t id, bool free_id) {
 	queues_.erase(queue);
 	if (free_id)
 		queue_ids_.free(id);
+}
+
+std::optional<uint32_t> LilGt::add_address_space_id() {
+	Guard guard{lock()};
+	return address_space_ids_.allocate();
+}
+
+void LilGt::free_address_space_id(uint32_t id) {
+	Guard guard{lock()};
+	address_space_ids_.free(id);
+}
+
+void LilGt::add_address_space(LilVm *vm) {
+	Guard guard{lock()};
+	address_spaces_.push_back(vm);
+}
+
+void LilGt::remove_address_space(LilVm *vm, bool free_id) {
+	Guard guard{lock()};
+	address_spaces_.erase(vm);
+	if (!free_id)
+		return;
+	address_space_ids_.free(vm->id());
+	// The next address space with that ID is another one.
+	if (logged_fault_space_ == vm->id())
+		logged_fault_space_ = 0;
+}
+
+void LilGt::leak_tables(PageTableList &tables) {
+	Guard guard{lock()};
+	leaked_tables_.splice(tables);
 }
 
 void LilGt::set_queue_active_locked(LilQueue *queue, Engine engine, bool active) {
@@ -546,6 +601,8 @@ void LilGt::handle_broken_channel() {
 	failed_ = true;
 	for (auto queue = queues_.front(); queue; queue = decltype(queues_)::next(queue))
 		queue->schedule();
+	for (auto vm = address_spaces_.front(); vm; vm = decltype(address_spaces_)::next(vm))
+		vm->schedule();
 	wake_locked(page_fault_);
 	schedule();
 }
