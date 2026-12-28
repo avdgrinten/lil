@@ -102,7 +102,21 @@ void write(GpuImpl<G> *gpu, regs::detail::index_t<Reg> index, regs::Value<Reg, G
 	write_raw(gpu, Reg::addresses[regs::detail::slot<Reg, G>(index)], value.raw());
 }
 
-// Keeps the main GT awake for as long as it exists.
+// Asks a domain of the main GT to wake up, or lets it sleep again. This takes a moment.
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+void request_wake(GpuImpl<G> *gpu, regs::ForceWakeDomain domain, bool awake);
+
+// Whether the domain has done what was requested last; ack is the value of the register.
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+bool is_wake_acknowledged(GpuImpl<G> *gpu, regs::ForceWakeDomain domain, bool awake, uint32_t &ack);
+void log_missing_acknowledgement(regs::ForceWakeDomain domain, bool awake, uint32_t ack);
+
+// Linux: xe_force_wake.c, XE_FORCE_WAKE_ACK_TIMEOUT_MS
+inline constexpr uint64_t wake_timeout_us = 50'000;
+
+// Keeps the main GT awake for as long as it exists. This sleeps, so that it is only for the set-up.
 template <Generation G>
     requires GenIn<G, regs::PTL>
 class ForceWake {

@@ -14,9 +14,6 @@ using regs::PatIndex;
 
 namespace {
 
-// Linux: xe_force_wake.c, XE_FORCE_WAKE_ACK_TIMEOUT_MS
-constexpr uint64_t wake_timeout_us = 50'000;
-
 // Linux waits for 10 us only (xe_gt_mcr.c, mcr_lock()).
 constexpr uint64_t semaphore_timeout_us = 100;
 
@@ -191,22 +188,39 @@ void write_raw(GpuImpl<G> *gpu, uint32_t address, uint32_t value) {
 	with_steering(gpu, [&](regs::Mmio<G> mmio) { regs::write_raw(mmio, address, value); });
 }
 
+// Linux: xe_force_wake.c, xe_force_wake_get() and xe_force_wake_put()
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+void request_wake(GpuImpl<G> *gpu, ForceWakeDomain domain, bool awake) {
+	regs::write_masked<FORCEWAKE>(gpu->mmio(), domain, FORCEWAKE::Kernel{awake});
+}
+
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+bool is_wake_acknowledged(GpuImpl<G> *gpu, ForceWakeDomain domain, bool awake, uint32_t &ack) {
+	auto value = read<FORCEWAKE_ACK>(gpu, domain);
+	ack = value.raw();
+	// All ones mean that the registers cannot be accessed at all.
+	return get<FORCEWAKE_ACK::Kernel>(value) == awake && (!awake || ack != ~uint32_t{0});
+}
+
+void log_missing_acknowledgement(ForceWakeDomain domain, bool awake, uint32_t ack) {
+	if (awake)
+		lil_log(ERROR, "gt: the %s domain does not wake up (%#x)\n", name(domain), ack);
+	else
+		lil_log(WARNING, "gt: the %s domain does not acknowledge its release\n", name(domain));
+}
+
 template <Generation G>
     requires GenIn<G, regs::PTL>
 ForceWake<G>::ForceWake(GpuImpl<G> *gpu) : gpu_{gpu} {
-	// Linux: xe_force_wake.c, xe_force_wake_get()
 	for (auto domain : regs::all<ForceWakeDomain, G>)
-		regs::write_masked<FORCEWAKE>(gpu->mmio(), domain, FORCEWAKE::Kernel{true});
+		request_wake(gpu, domain, true);
 	for (auto domain : regs::all<ForceWakeDomain, G>) {
 		uint32_t ack = 0;
-		// All ones mean that the registers cannot be accessed at all.
-		if (wait_for(wake_timeout_us, [&] {
-			    auto value = read<FORCEWAKE_ACK>(gpu, domain);
-			    ack = value.raw();
-			    return get<FORCEWAKE_ACK::Kernel>(value) && ack != ~uint32_t{0};
-		    }))
+		if (wait_for(wake_timeout_us, [&] { return is_wake_acknowledged(gpu, domain, true, ack); }))
 			continue;
-		lil_log(ERROR, "gt: the %s domain does not wake up (%#x)\n", name(domain), ack);
+		log_missing_acknowledgement(domain, true, ack);
 		awake_ = false;
 	}
 }
@@ -214,14 +228,14 @@ ForceWake<G>::ForceWake(GpuImpl<G> *gpu) : gpu_{gpu} {
 template <Generation G>
     requires GenIn<G, regs::PTL>
 ForceWake<G>::~ForceWake() {
-	// Linux: xe_force_wake.c, xe_force_wake_put()
 	for (auto domain : regs::all<ForceWakeDomain, G>)
-		regs::write_masked<FORCEWAKE>(gpu_->mmio(), domain, FORCEWAKE::Kernel{false});
+		request_wake(gpu_, domain, false);
 	for (auto domain : regs::all<ForceWakeDomain, G>) {
+		uint32_t ack = 0;
 		if (!wait_for(wake_timeout_us, [&] {
-			    return !get<FORCEWAKE_ACK::Kernel>(read<FORCEWAKE_ACK>(gpu_, domain));
+			    return is_wake_acknowledged(gpu_, domain, false, ack);
 		    }))
-			lil_log(WARNING, "gt: the %s domain does not acknowledge its release\n", name(domain));
+			log_missing_acknowledgement(domain, false, ack);
 	}
 }
 
@@ -291,6 +305,9 @@ bool init(GpuImpl<G> *gpu) {
 
 template uint32_t read_raw(GpuImpl<Generation::PantherLake> *, uint32_t);
 template void write_raw(GpuImpl<Generation::PantherLake> *, uint32_t, uint32_t);
+template void request_wake(GpuImpl<Generation::PantherLake> *, ForceWakeDomain, bool);
+template bool
+is_wake_acknowledged(GpuImpl<Generation::PantherLake> *, ForceWakeDomain, bool, uint32_t &);
 template class ForceWake<Generation::PantherLake>;
 template bool init(GpuImpl<Generation::PantherLake> *);
 
