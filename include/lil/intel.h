@@ -252,6 +252,25 @@ typedef enum LilEngine {
 	LIL_NUM_ENGINES
 } LilEngine;
 
+// Called once when an operation is done, whether it worked or not.
+typedef struct LilCallback {
+	void (*fn)(void *data, LilError status);
+	void *data;
+} LilCallback;
+
+// A piece of memory that is contiguous for the GPU, with the address at which the GPU sees it.
+typedef struct LilDmaRun {
+	uint64_t address;
+	uint64_t size;
+} LilDmaRun;
+
+// Memory that the user of lil provides.
+typedef struct LilMemory {
+	void *cpu;
+	const LilDmaRun *runs;
+	size_t num_runs;
+} LilMemory;
+
 typedef struct LilGpu {
 	uint32_t max_connectors;
 	uint32_t num_connectors;

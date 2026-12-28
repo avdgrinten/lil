@@ -1,7 +1,7 @@
 project(
 	'lil',
 	['c', 'cpp'],
-	default_options: ['warning_level=2', 'c_std=gnu2x', 'cpp_std=gnu++23'],
+	default_options: ['warning_level=2', 'c_std=gnu2x', 'cpp_std=gnu++23', 'cpp_eh=none'],
 	meson_version: '>=1.3.0',
 )
 
@@ -108,6 +108,7 @@ sources = files(
 	'src/intel.cpp',
 	'src/lvds.cpp',
 	'src/pch.cpp',
+	'src/task.cpp',
 )
 
 util_sources = files(
