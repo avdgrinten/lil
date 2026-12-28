@@ -135,6 +135,24 @@ private:
 	bool awake_ = true;
 };
 
+// A register that a reset of its engine loses.
+struct EngineRegister {
+	uint32_t address = 0;
+	bool masked = false;
+};
+
+inline constexpr size_t max_engine_registers = 24;
+
+// Lists the registers of the engine that apply_settings() programs, each once, and returns how many
+// there are.
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+size_t engine_registers(
+    const GpuImpl<G> *gpu,
+    regs::Engine engine,
+    std::array<EngineRegister, max_engine_registers> &registers
+);
+
 // A register of which each context of the render engine has its own value. It is set from within
 // the first context, from which the others are copied.
 struct ContextRegister {
@@ -166,6 +184,11 @@ size_t context_registers(
 template <Generation G>
     requires GenIn<G, regs::PTL>
 void apply_settings(GpuImpl<G> *gpu);
+
+// Programs those of the registers again that a reset of the GuC loses, before its firmware starts.
+template <Generation G>
+    requires GenIn<G, regs::PTL>
+void apply_guc_settings(GpuImpl<G> *gpu);
 
 // Reads back what apply_settings() programmed and logs every difference; true if there is none.
 template <Generation G>
