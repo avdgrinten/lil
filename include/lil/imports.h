@@ -61,7 +61,6 @@ __attribute__((noreturn, nonnull(1))) void lil_panic(const char *msg);
 // Work items, with which lil waits without blocking the caller, a clock and locks. These imports
 // are optional: without them, lil only offers the display. The kernel defines these types; lil only
 // passes pointers to them around.
-typedef struct LilWq LilWq;
 typedef struct LilWork LilWork;
 typedef struct LilLock LilLock;
 

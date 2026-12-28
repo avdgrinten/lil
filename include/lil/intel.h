@@ -17,6 +17,12 @@ typedef enum LilError {
 	LIL_INVALID_PLL,
 	LIL_NO_RESOURCES,
 	LIL_UNSUPPORTED,
+	// Too many operations are pending; the caller can try again once one of them is done.
+	LIL_BUSY,
+	// The queue was banned, so that the operation did not happen or was aborted.
+	LIL_BANNED,
+	// The GT does not work anymore. It may still access the memory of the operation.
+	LIL_GT_FAILED,
 } LilError;
 
 typedef enum LilConnectorType { HDMI, LVDS, DISPLAYPORT, EDP } LilConnectorType;
@@ -302,6 +308,180 @@ typedef struct LilEngineClocks {
 	uint64_t cpu_duration;
 } LilEngineClocks;
 
+// What follows lets the engines execute jobs. None of these functions sleeps, except for load().
+// See lil_create_work() for LilWq.
+//
+// Operations that take time have a callback. If the function returns an error, nothing has started
+// and the callback is not called. Otherwise it is called exactly once, on the LilWq of the object,
+// but never before the function returns. It may call lil again, but must not sleep.
+//
+// All calls for an object have to be made on its LilWq or be serialized with it in another way,
+// unless a function says otherwise.
+
+typedef struct LilWq LilWq;
+// The GT as a whole.
+typedef struct LilGt LilGt;
+// An address space of the engines.
+typedef struct LilVm LilVm;
+// Executes jobs one after the other on an engine.
+typedef struct LilQueue LilQueue;
+
+// How much memory gt_create() needs, in bytes.
+typedef struct LilGtMemorySizes {
+	size_t coherent;
+	size_t fault_queues;
+	// What each queue needs, by the LilEngine.
+	size_t context[LIL_NUM_ENGINES];
+	// How many page tables have to be added before start().
+	size_t page_tables;
+} LilGtMemorySizes;
+
+typedef struct LilGtOptions {
+	// The memory that memory_sizes() asks for. It is in use from load() on, also if that fails, and
+	// is never given back. Both are zeroed and consist of pages of 4 KiB; the first one is coherent
+	// for the CPU and the GPU, and the second one is not cached by the CPU and contiguous.
+	LilMemory coherent;
+	LilMemory fault_queues;
+	// The contents of LilGpu::guc_firmware, which have to stay valid until load() returns.
+	const void *firmware;
+	size_t firmware_size;
+	// The address of a page to which unused entries of the GTT point.
+	uint64_t scratch_page;
+	// Called at most once, if the GT stops working after start() was successful.
+	LilCallback failed;
+} LilGtOptions;
+
+typedef enum LilBindKind {
+	// Maps memory of a buffer ...
+	LIL_BIND_MEMORY,
+	// ... or null pages, which read as zeros and ignore writes. Both replace what was mapped.
+	LIL_BIND_NULL,
+	// Unmaps a range ...
+	LIL_UNBIND,
+	// ... or everything that belongs to a buffer.
+	LIL_UNBIND_BUFFER,
+} LilBindKind;
+
+// A change of an address space. Addresses and sizes are multiples of 4 KiB.
+typedef struct LilBindOp {
+	LilBindKind kind;
+	uint64_t address;
+	uint64_t size;
+	// The memory, whose size is that of the range. The array has to stay valid until the operation
+	// is done.
+	const LilDmaRun *runs;
+	size_t num_runs;
+	// Tells buffers apart; lil does not use it as a pointer.
+	const void *buffer;
+	// Selects how the engines access the memory, as Linux's xe driver programs the PAT.
+	uint8_t pat_index;
+	bool writable;
+	// Only for LIL_BIND_MEMORY: called once the engines do not access the memory through this
+	// mapping anymore, also if that is because the GT has failed.
+	LilCallback released;
+} LilBindOp;
+
+typedef struct LilVmOptions {
+	// Lets the engines access everything that is not mapped as if there were null pages.
+	bool scratch_pages;
+} LilVmOptions;
+
+typedef enum LilQueuePriority {
+	LIL_PRIORITY_LOW,
+	LIL_PRIORITY_NORMAL,
+} LilQueuePriority;
+
+typedef struct LilQueueOptions {
+	LilEngine engine;
+	// Has to outlive the queue.
+	LilVm *vm;
+	LilQueuePriority priority;
+	// Turns off an optimization that needs more flushes in batches. Only for the render engine.
+	bool disable_state_cache_perf_fix;
+	// Zeroed and coherent, with the size that memory_sizes() tells. The queue uses it until it is
+	// destroyed. The array of runs is only used by queue_create().
+	LilMemory context;
+} LilQueueOptions;
+
+typedef struct LilJob {
+	// The address of the commands.
+	uint64_t batch;
+	// If has_fence is set, the job writes fence_value to fence_address, which is a multiple of 8,
+	// once the batch is done.
+	bool has_fence;
+	uint64_t fence_address;
+	uint64_t fence_value;
+} LilJob;
+
+typedef struct LilGtFunctions {
+	// What drivers in userspace need to know. Can be called right after lil_init_gpu().
+	void (*info)(struct LilGpu *gpu, LilGtInfo *info);
+
+	// Checks the firmware and tells how much memory the GT needs.
+	LilError (*memory_sizes)(
+	    struct LilGpu *gpu, const void *firmware, size_t size, LilGtMemorySizes *sizes
+	);
+	LilError (*create)(struct LilGpu *gpu, LilWq *wq, const LilGtOptions *options, LilGt **gt);
+	// Loads the firmware. This sleeps, for seconds if it fails, so that it must not be called on a
+	// LilWq. If it fails, the GT cannot be used.
+	LilError (*load)(LilGt *gt);
+	// The table that describes the GPU. Constant once load() returns.
+	const void *(*hwconfig)(LilGt *gt, size_t *size);
+	// The version of the firmware's interface for submitting jobs: major, minor and patch.
+	void (*submission_version)(LilGt *gt, uint8_t version[3]);
+	// Makes the GT ready for everything below, once it can raise interrupts. This needs page
+	// tables.
+	void (*start)(LilGt *gt, LilCallback done);
+
+	// To be called whenever the GPU raises its interrupt, but not twice at the same time. Can be
+	// called from an interrupt handler. The GPU does not raise another one before
+	// rearm_interrupt(), which is also needed for the first one.
+	void (*handle_interrupt)(LilGt *gt);
+	void (*rearm_interrupt)(LilGt *gt);
+
+	// The result is valid once the operation is done.
+	LilError (*engine_clocks)(
+	    LilGt *gt, LilEngine engine, LilEngineClocks *result, LilCallback done
+	);
+	// Clears the metadata of compressed memory, which belongs to physical memory: before that, it
+	// is what earlier users of the memory have left. The array has to stay valid until this is
+	// done.
+	LilError (*clear_metadata)(LilGt *gt, const LilDmaRun *runs, size_t num_runs, LilCallback done);
+
+	// Page tables. All address spaces share them, and lil never gives them back. Functions that
+	// need more than there are fail with LIL_NO_RESOURCES, before they have changed anything. These
+	// three functions can be called from anywhere.
+	//
+	// Returns how many tables vm_bind() needs at most. vm_create() needs up to 3.
+	size_t (*tables_for)(const LilBindOp *ops, size_t count);
+	// The memory is zeroed, write-combined and aligned to 4 KiB, which is the size of a table.
+	LilError (*add_tables)(LilGt *gt, const LilMemory *memory);
+	size_t (*used_tables)(LilGt *gt);
+
+	LilError (*vm_create)(LilGt *gt, LilWq *wq, const LilVmOptions *options, LilVm **vm);
+	// Applies the operations in order. Jobs that are submitted once this is done use the result.
+	// The array has to stay valid until then. Later calls take effect after earlier ones.
+	LilError (*vm_bind)(LilVm *vm, const LilBindOp *ops, size_t count, LilCallback done);
+	// Unmaps everything. The vm must not be used anymore.
+	void (*vm_destroy)(LilVm *vm, LilCallback done);
+
+	LilError (*queue_create)(
+	    LilGt *gt, LilWq *wq, const LilQueueOptions *options, LilQueue **queue
+	);
+	// Lets the engine execute the job after all earlier ones. Fails with LIL_BUSY if too many jobs
+	// are pending. A queue that is banned still accepts jobs, but they fail. The callbacks are
+	// called in the order of the jobs.
+	LilError (*queue_submit)(LilQueue *queue, const LilJob *job, LilCallback done);
+	// Aborts all jobs. lil also does this on its own if a job does something wrong.
+	void (*queue_ban)(LilQueue *queue);
+	// Can be called from anywhere. True before the first job fails for that reason.
+	bool (*queue_is_banned)(LilQueue *queue);
+	// Aborts all jobs that are not done, and calls their callbacks before done. The queue must not
+	// be used anymore. The memory of the context can be used again afterwards, unless the GT has
+	// failed.
+	void (*queue_destroy)(LilQueue *queue, LilCallback done);
+} LilGtFunctions;
+
 typedef struct LilGpu {
 	uint32_t max_connectors;
 	uint32_t num_connectors;
@@ -334,6 +514,11 @@ typedef struct LilGpu {
 	LilError (*check_modeset)(
 	    struct LilGpu *gpu, size_t count, struct LilCrtc *const *crtcs, const LilModeInfo *modes
 	);
+
+	// The file with the firmware that the GT needs, by its path in linux-firmware. Both are NULL if
+	// lil cannot use the GT; the GPU can only be used for the display then.
+	const char *guc_firmware;
+	const LilGtFunctions *gt_functions;
 
 	void *dev;
 } LilGpu;
