@@ -77,6 +77,7 @@ sources = files(
 	'src/panther_lake/connector.cpp',
 	'src/panther_lake/crtc.cpp',
 	'src/panther_lake/engine-context.cpp',
+	'src/panther_lake/gt-interrupts.cpp',
 	'src/panther_lake/gt-settings.cpp',
 	'src/panther_lake/gt.cpp',
 	'src/panther_lake/guc-channel.cpp',
