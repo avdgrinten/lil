@@ -79,6 +79,7 @@ sources = files(
 	'src/panther_lake/engine-context.cpp',
 	'src/panther_lake/exec-queue.cpp',
 	'src/panther_lake/gt-clears.cpp',
+	'src/panther_lake/gt-interface.cpp',
 	'src/panther_lake/gt-interrupts.cpp',
 	'src/panther_lake/gt-object.cpp',
 	'src/panther_lake/gt-settings.cpp',

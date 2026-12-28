@@ -6,6 +6,7 @@
 #include "src/crtc.hpp"
 #include "src/gpu.hpp"
 #include "src/gtt.hpp"
+#include "src/panther_lake/gt-interface.hpp"
 #include "src/panther_lake/gt.hpp"
 #include "src/panther_lake/ptl.hpp"
 #include "src/vbt/blocks.hpp"
@@ -298,8 +299,13 @@ bool init_gpu(GpuImpl<G> *gpu) {
 
 	gpu->scanout_needs_flush = true;
 
-	if (!gt::init(gpu))
+	// The GuC accesses its buffers through the PAT entries of vmem_map().
+	if (gt::init(gpu) && gpu->gt.pat_programmed && lil_create_work) {
+		gpu->guc_firmware = "xe/ptl_guc_70.bin";
+		gpu->gt_functions = &gt::functions();
+	} else {
 		lil_log(WARNING, "gt: the GPU can only be used for the display\n");
+	}
 
 	return true;
 }
