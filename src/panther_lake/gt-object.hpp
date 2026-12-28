@@ -45,6 +45,11 @@ inline constexpr uint32_t max_address_spaces = 8192;
 inline constexpr uint32_t gtt_base = 0x8000'0000;
 inline constexpr size_t gtt_range_size = 0x4000'0000;
 
+// The size of the batch that clears metadata, and how many page tables lil needs for its own
+// address space.
+inline constexpr size_t clear_batch_size = 0x4000;
+size_t metadata_clear_tables();
+
 // Contexts of lil itself take at most that many pages.
 inline constexpr size_t max_context_runs = 16;
 
@@ -97,8 +102,11 @@ struct GtMemoryLayout {
 	size_t global_size = 0;
 
 	// The contexts of queues, which map them on their own: two to record the default ones, which
-	// all engines use one after the other.
+	// all engines use one after the other, and that for clearing metadata.
 	std::array<Part, 2> recording_contexts;
+	Part clear_context;
+	// Mapped in an address space.
+	Part clear_batch;
 
 	size_t size = 0;
 };
@@ -124,6 +132,7 @@ public:
 	void rearm_interrupt();
 
 	LilError read_clocks(LilEngine engine, LilEngineClocks *result, LilCallback done);
+	LilError clear_metadata(const LilDmaRun *runs, size_t num_runs, LilCallback done);
 
 	ptl::gt::GtGpu *gpu() const { return gpu_; }
 	ptl::gt::GucChannel &channel() { return channel_; }
@@ -223,6 +232,14 @@ private:
 	tasks::Task<bool> start_frequency_control();
 	// Logs the frequency of the GT and what the GuC does about it.
 	tasks::Task<> log_frequency();
+	tasks::Task<bool> set_up_metadata_clears();
+
+	tasks::Task<> clear_metadata(
+	    std::span<const LilDmaRun> runs,
+	    uint64_t size,
+	    ptl::gt::TableReservation *tables,
+	    LilCallback done
+	);
 
 	// ---- registers of the GT, which has to be awake for them
 	// Wakes the GT up or lets it sleep again, while the caller holds wake_mutex_. False if it does
@@ -262,6 +279,13 @@ private:
 	bool unexpected_interrupt_logged_ = false;
 	// Woken up once the state of a GT that has failed is logged.
 	tasks::Waiter abandoned_;
+
+	struct {
+		// Held during a clear, as there is only one batch and one range of addresses.
+		tasks::Mutex mutex;
+		LilVm *vm = nullptr;
+		LilQueue *queue = nullptr;
+	} clears_;
 
 	// Everything below is protected by the lock.
 

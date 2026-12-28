@@ -114,6 +114,8 @@ GtMemoryLayout::GtMemoryLayout(const guc::FirmwareInfo &info, size_t firmware_si
 	};
 	for (auto &part : recording_contexts)
 		add(part, std::max(context(LIL_ENGINE_RENDER), context(LIL_ENGINE_COPY0)));
+	add(clear_context, context(LIL_ENGINE_COPY8));
+	add(clear_batch, clear_batch_size);
 }
 
 LilMemory LilGt::memory_of(const Part &part, std::span<LilDmaRun> runs) const {
@@ -138,7 +140,7 @@ LilError LilGt::memory_sizes(const void *firmware, size_t size, LilGtMemorySizes
 	    .coherent = layout.size,
 	    .fault_queues = layout.buffers.fault_queues.size,
 	    .context{},
-	    .page_tables = 0,
+	    .page_tables = metadata_clear_tables(),
 	};
 	for (size_t i = 0; i < LIL_NUM_ENGINES; i++)
 		sizes->context[i] =
@@ -159,7 +161,8 @@ LilGt::LilGt(
   coherent_{static_cast<uint8_t *>(options.coherent.cpu)},
   channel_{*this, *this},
   page_tables_{lock},
-  wake_mutex_{*this} {}
+  wake_mutex_{*this},
+  clears_{.mutex = tasks::Mutex{*this}} {}
 
 LilError LilGt::create(GtGpu *gpu, LilWq *wq, const LilGtOptions &options, LilGt **result) {
 	if ((gpu->gtt_size / 8) * page_size < uint64_t{gtt_base} + gtt_range_size) {

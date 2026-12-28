@@ -100,7 +100,8 @@ Task<> LilGt::start_up(LilCallback done) {
 	               && co_await record_default_context(Engine::Copy0);
 	if (working) {
 		co_await enable_guc_features();
-		working = co_await start_frequency_control();
+		working = co_await start_frequency_control()
+		          && (!gpu_->gt.compression || co_await set_up_metadata_clears());
 	}
 	if (!working)
 		fail();
